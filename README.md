@@ -8,7 +8,7 @@ Keep private media, datasets, model weights, credentials and experiment outputs 
 
 ## Current scope
 
-The project includes an environment check, a [reproducible Construction-PPE audit](docs/dataset.md) and an [annotation and augmentation exercise](docs/annotation.md). The web entry point is a build check. The inference API, model training and multi-camera review are future milestones. No dataset, pretrained weights or camera are required for the checks below.
+The project includes an environment check, a [reproducible Construction-PPE audit](docs/dataset.md), an [annotation and augmentation exercise](docs/annotation.md) and a [local GPU baseline and pilot](docs/pilot.md). The web entry point is a build check. The inference API, full fine-tuning and multi-camera review are future milestones. No dataset, pretrained weights or camera are required for the checks below.
 
 ## Local checks
 

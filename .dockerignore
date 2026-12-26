@@ -12,3 +12,6 @@
 !tests/test_annotation_lab.py
 !tests/test_prepare_ppe.py
 !pyproject.toml
+!scripts/pilot.py
+!tests/test_pilot.py
+!scripts/pilot_charts.py
