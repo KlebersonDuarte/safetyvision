@@ -19,3 +19,7 @@
 !scripts/error_review.py
 !scripts/error_review.html
 !tests/test_error_review.py
+!scripts/resolution_benchmark.py
+!scripts/resolution_report.py
+!scripts/resolution_report.html
+!tests/test_resolutions.py

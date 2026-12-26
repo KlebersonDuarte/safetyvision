@@ -202,6 +202,8 @@ def plot_diagnostics(review, folder):
 
 def build(root, folder):
     record = json.loads((folder / "predictions.json").read_text())
+    if record.get("resolution", 640) != 640 or record.get("contrast", "original") != "original":
+        raise ValueError("The original review requires unmodified 640 validation inputs")
     frames = read_frames(root, record)
     review = analyze(frames, CUTOFF)
     review["sweep"] = {str(t): analyze(frames, t)["counts"] for t in (0.1, 0.25, 0.5, 0.75)}

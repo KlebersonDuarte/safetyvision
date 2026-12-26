@@ -32,7 +32,18 @@ def stage_validation(root, scratch):
     return rows
 
 
-def capture(root, weights, scratch):
+def enhance_luminance(rgb):
+    """Apply a fixed local contrast experiment to the resized RGB input."""
+    import cv2
+
+    lab = cv2.cvtColor(rgb, cv2.COLOR_RGB2LAB)
+    clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
+    lab[:, :, 0] = clahe.apply(lab[:, :, 0])
+    return cv2.cvtColor(lab, cv2.COLOR_LAB2RGB)
+
+
+def capture(root, weights, scratch, resolution=640, clahe=False):
+    import torch
     from ultralytics import YOLO, __version__
     from ultralytics.models.yolo.detect.val import DetectionValidator
 
@@ -44,6 +55,13 @@ def capture(root, weights, scratch):
     predictions = {}
 
     class ReviewValidator(DetectionValidator):
+        def preprocess(self, batch):
+            if clahe:
+                for image in batch["img"]:
+                    rgb = image.permute(1, 2, 0).contiguous().numpy()
+                    image.copy_(torch.from_numpy(enhance_luminance(rgb)).permute(2, 0, 1))
+            return super().preprocess(batch)
+
         def update_metrics(self, preds, batch):
             super().update_metrics(preds, batch)
             for pred, target in zip(preds, self._prepare_batch(batch), strict=True):
@@ -62,12 +80,13 @@ def capture(root, weights, scratch):
     model = YOLO(weights)
     if model.names != dict(enumerate(NAMES)):
         raise ValueError("Checkpoint class order mismatch")
+    torch.cuda.reset_peak_memory_stats()
     result = model.val(
         validator=ReviewValidator,
         data=str(data),
         device=0,
         batch=8,
-        imgsz=640,
+        imgsz=resolution,
         conf=0.001,
         iou=0.7,
         max_det=300,
@@ -86,6 +105,11 @@ def capture(root, weights, scratch):
         weights=PILOT_SHA,
         manifest=MANIFEST_SHA,
         ultralytics=__version__,
+        resolution=resolution,
+        contrast="clahe" if clahe else "original",
+        peak_allocated=torch.cuda.max_memory_allocated(),
+        peak_reserved=torch.cuda.max_memory_reserved(),
+        per_class={name: scores(result.box.class_result(i)) for i, name in enumerate(NAMES)},
         mean=scores(result.box.mean_results()),
         predictions=predictions,
     )
@@ -96,11 +120,13 @@ if __name__ == "__main__":
     parser.add_argument("dataset", type=Path)
     parser.add_argument("weights", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--resolution", type=int, choices=(640, 960), default=640)
+    parser.add_argument("--clahe", action="store_true")
     args = parser.parse_args()
     if args.output.exists():
         raise FileExistsError(args.output)
     with tempfile.TemporaryDirectory() as temp:
-        record = capture(args.dataset, args.weights, Path(temp))
+        record = capture(args.dataset, args.weights, Path(temp), args.resolution, args.clahe)
     with args.output.open("x") as file:
         json.dump(record, file, allow_nan=False)
     print(record["mean"])
