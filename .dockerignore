@@ -15,3 +15,7 @@
 !scripts/pilot.py
 !tests/test_pilot.py
 !scripts/pilot_charts.py
+!scripts/validation_predictions.py
+!scripts/error_review.py
+!scripts/error_review.html
+!tests/test_error_review.py
