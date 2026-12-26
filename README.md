@@ -12,7 +12,7 @@ This setup verifies the development environment. The web entry point is a build 
 
 ## Local checks
 
-Use Python 3.13 and Node.js 24. From the repository root in PowerShell, create an isolated environment and run the same lightweight checks as CI.
+Use Python 3.13 and Node.js 24. From the repository root in PowerShell, create an isolated environment and run the same lightweight checks as CI. If the Windows launcher does not list Python 3.13, replace the first line with `& "$env:LOCALAPPDATA\Programs\Python\Python313\python.exe" -m venv .venv` for a per-user installation. Skip that line when reusing an existing environment.
 
 ```powershell
 py -3.13 -m venv .venv
