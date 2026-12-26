@@ -23,3 +23,7 @@
 !scripts/resolution_report.py
 !scripts/resolution_report.html
 !tests/test_resolutions.py
+!scripts/sliced_inference.py
+!scripts/sliced_metrics.py
+!scripts/sliced_report.py
+!tests/test_sliced.py

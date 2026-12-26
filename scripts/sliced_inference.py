@@ -1,0 +1,177 @@
+"""Capture pilot predictions or synchronized latency with the SAHI Ultralytics adapter."""
+
+import argparse
+import json
+import time
+from pathlib import Path
+
+import numpy as np
+
+from scripts.error_review import CUTOFF
+from scripts.pilot import checked
+from scripts.prepare_ppe import NAMES
+from scripts.resolution_benchmark import ROUNDS, WARMUP, summarize
+from scripts.validation_predictions import PILOT_SHA
+from scripts.verify_ppe import MANIFEST_SHA
+
+TILE = 640
+FULL = 960
+OVERLAP = 0.2
+BATCH = 8
+MERGE = dict(
+    postprocess_type="NMS",
+    postprocess_match_metric="IOS",
+    postprocess_match_threshold=0.5,
+    postprocess_class_agnostic=False,
+)
+
+
+def serialize(predictions):
+    return [
+        [int(p.category.id), float(p.score.value), *map(float, p.bbox.to_xyxy())]
+        for p in predictions
+    ]
+
+
+def run(root, weights, mode):
+    import resource
+
+    import cv2
+    import sahi
+    import torch
+    import ultralytics
+    from sahi.models.ultralytics import UltralyticsDetectionModel
+    from sahi.predict import get_prediction, get_sliced_prediction
+    from sahi.slicing import get_slice_bboxes
+
+    checked(weights, PILOT_SHA)
+    rows = [
+        r
+        for r in map(json.loads, checked(root / "manifest.jsonl", MANIFEST_SHA).splitlines())
+        if r["split"] == "val"
+    ]
+    if not torch.cuda.is_available() or len(rows) != 204:
+        raise RuntimeError("Expected the frozen validation set and CUDA")
+    cv2.setNumThreads(1)
+    capture = mode == "quality"
+
+    class AuditModel(UltralyticsDetectionModel):
+        def convert_original_predictions(self, *args, **kwargs):
+            super().convert_original_predictions(*args, **kwargs)
+            if capture:
+                for group in self.object_prediction_list_per_image:
+                    self.groups.append(serialize(p.get_shifted_object_prediction() for p in group))
+
+    model = AuditModel(
+        model_path=str(weights),
+        device="cuda:0",
+        half=False,
+        confidence_threshold=0.001 if capture else CUTOFF,
+        image_size=FULL if mode == "whole" else TILE,
+    )
+    if model.model.names != dict(enumerate(NAMES)):
+        raise ValueError("Unexpected checkpoint classes")
+    slicing = dict(
+        slice_height=TILE,
+        slice_width=TILE,
+        overlap_height_ratio=OVERLAP,
+        overlap_width_ratio=OVERLAP,
+        auto_slice_resolution=False,
+    )
+
+    def encoded(row):
+        data = checked(root / "images/val" / row["file"], row["image_sha256"])
+        return np.frombuffer(data, dtype=np.uint8)
+
+    def infer(buf):
+        rgb = cv2.cvtColor(cv2.imdecode(buf, cv2.IMREAD_COLOR), cv2.COLOR_BGR2RGB)
+        if mode == "whole":
+            result = get_prediction(rgb, model, verbose=0)
+        else:
+            model.groups = []
+            result = get_sliced_prediction(
+                rgb,
+                model,
+                **slicing,
+                **MERGE,
+                standard_pred_image_size=FULL,
+                perform_standard_pred=True,
+                force_postprocess_type=True,
+                verbose=0,
+                batch_size=BATCH,
+            )
+        return serialize(result.object_prediction_list)
+
+    record = dict(
+        weights=PILOT_SHA,
+        manifest=MANIFEST_SHA,
+        mode=mode,
+        sahi=sahi.__version__,
+        ultralytics=ultralytics.__version__,
+        torch=torch.__version__,
+        cuda=torch.version.cuda,
+        gpu=torch.cuda.get_device_name(),
+        tile=TILE,
+        full=FULL,
+        batch=BATCH,
+        overlap=OVERLAP,
+        merge=MERGE,
+        confidence=model.confidence_threshold,
+    )
+    with torch.inference_mode():
+        if capture:
+            images = {}
+            for i, row in enumerate(rows):
+                predictions = infer(encoded(row))
+                windows = get_slice_bboxes(row["height"], row["width"], **slicing)
+                if len(model.groups) != len(windows) + 1:
+                    raise RuntimeError("Expected tiles followed by one full-frame pass")
+                raw = [
+                    [j, *p] for j, group in enumerate(model.groups) for p in group if p[1] >= CUTOFF
+                ]
+                images[row["row_id"]] = dict(
+                    windows=windows, raw=raw, whole=model.groups[-1], sliced=predictions
+                )
+                if (i + 1) % 25 == 0:
+                    print(f"{i + 1}/{len(rows)} images", flush=True)
+            record["images"] = images
+        else:
+            for row in rows[:WARMUP]:
+                infer(encoded(row))
+            torch.cuda.synchronize()
+            torch.cuda.reset_peak_memory_stats()
+            samples = []
+            for _ in range(ROUNDS):
+                for row in rows:
+                    buf = encoded(row)
+                    torch.cuda.synchronize()
+                    start = time.perf_counter_ns()
+                    infer(buf)
+                    torch.cuda.synchronize()
+                    samples.append((time.perf_counter_ns() - start) / 1e6)
+                print(summarize(samples[-len(rows) :]), flush=True)
+            record.update(samples_ms=samples, rounds=ROUNDS, warmup=WARMUP, **summarize(samples))
+    predictor = model.model.predictor
+    if predictor.device.type != "cuda" or predictor.model.fp16:
+        raise RuntimeError("Expected CUDA FP32")
+    record.update(
+        peak_allocated=torch.cuda.max_memory_allocated(),
+        peak_reserved=torch.cuda.max_memory_reserved(),
+        process_peak_rss=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024,
+    )
+    return record
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("dataset", type=Path)
+    parser.add_argument("weights", type=Path)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("mode", choices=["quality", "whole", "sliced"])
+    args = parser.parse_args()
+    if args.output.exists():
+        raise FileExistsError(args.output)
+    result = run(args.dataset, args.weights, args.mode)
+    with args.output.open("x") as file:
+        json.dump(result, file, allow_nan=False)
+    print({k: v for k, v in result.items() if k not in ("images", "samples_ms")})
