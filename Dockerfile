@@ -1,4 +1,4 @@
-FROM python:3.13-slim-trixie
+FROM python:3.13-slim-trixie AS runtime
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
@@ -22,3 +22,10 @@ COPY tests/ tests/
 USER 10001:10001
 ENV HOME=/tmp
 CMD ["python", "scripts/check_cuda.py"]
+
+FROM runtime AS sliced
+USER root
+RUN python -m pip install --only-binary=:all: sahi==0.18.0 shapely==2.2.0 && python -m pip check
+USER 10001:10001
+
+FROM runtime AS default
