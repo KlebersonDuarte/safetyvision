@@ -3,10 +3,12 @@
 !requirements/*.txt
 !scripts/
 !scripts/check_cuda.py
+!scripts/annotation_lab.py
 !scripts/prepare_ppe.py
 !scripts/review_scenes.py
 !scripts/verify_ppe.py
 !tests/
 !tests/test_media.py
+!tests/test_annotation_lab.py
 !tests/test_prepare_ppe.py
 !pyproject.toml
