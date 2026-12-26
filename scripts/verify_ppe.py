@@ -6,12 +6,12 @@ from collections import Counter
 from hashlib import sha256
 from pathlib import Path
 
-from ultralytics.data.utils import check_det_dataset, verify_image_label
-
 MANIFEST_SHA = "137cf2de3eaa14f755bc4d368686a1a542218ae37d47d38162a7afa48a83e82d"
 
 
 def verify(root):
+    from ultralytics.data.utils import check_det_dataset, verify_image_label
+
     manifest = (root / "manifest.jsonl").read_bytes()
     if sha256(manifest).hexdigest() != MANIFEST_SHA:
         raise ValueError("Unexpected v1 manifest")

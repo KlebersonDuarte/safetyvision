@@ -124,7 +124,10 @@ class Box:
     h: float
 
     def yolo(self):
-        return f"{CLASS_MAP[self.category]} {self.x:.9f} {self.y:.9f} {self.w:.9f} {self.h:.9f}"
+        return self.label_line(CLASS_MAP[self.category])
+
+    def label_line(self, class_id):
+        return f"{class_id} {self.x:.9f} {self.y:.9f} {self.w:.9f} {self.h:.9f}"
 
 
 def parse_box(line):
