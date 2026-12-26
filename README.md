@@ -5,3 +5,52 @@ Local computer vision prototype for human review of helmet and high-visibility c
 A missing detection cannot establish that equipment is absent. The project excludes worker identification, automatic enforcement and certification of compliance.
 
 Keep private media, datasets, model weights, credentials and experiment outputs outside source control.
+
+## Current scope
+
+This setup verifies the development environment. The web entry point is a build check. The inference API, model training and camera support are future milestones. No dataset, pretrained weights or camera are required for the checks below.
+
+## Local checks
+
+Use Python 3.13 and Node.js 24. From the repository root in PowerShell, create an isolated environment and run the same lightweight checks as CI.
+
+```powershell
+py -3.13 -m venv .venv
+$python = ".\.venv\Scripts\python.exe"
+& $python -m pip install --only-binary=:all: -r requirements/checks.txt
+& $python -m pip check
+& $python -m ruff check .
+& $python -m ruff format --check .
+& $python -m pytest -q
+npm.cmd --prefix web ci --ignore-scripts
+npm.cmd --prefix web run build
+```
+
+The media tests encode and decode four synthetic frames with irregular timestamps, check order and verify rejection of a corrupted MP4. They run entirely in memory.
+
+## GPU check
+
+Use a compatible NVIDIA driver and Docker with Linux GPU support. The initial build downloads several gigabytes of dependencies. The checks run offline without host file mounts.
+
+```powershell
+docker build -t safetyvision:setup .
+docker run --rm --network none --gpus all safetyvision:setup
+docker run --rm --network none safetyvision:setup python -m pytest -q -p no:cacheprovider
+```
+
+The GPU probe must report a CUDA device, a finite mixed-precision convolution, a parameter update and the expected torchvision suppression result. It exits with a failure if CUDA is unavailable. This is a smoke test, not a model accuracy or camera throughput benchmark.
+
+For native CUDA 13.0 installations, use the project environment above and install PyTorch first.
+
+```powershell
+& $python -m pip install --no-cache-dir -r requirements/cuda.txt
+& $python -m pip install --no-cache-dir -r requirements/local.txt
+& $python -m pip check
+& $python scripts/check_cuda.py
+```
+
+If Windows Application Control blocks a native PyTorch DLL, leave the security policy enabled and use the Docker checks. If Docker cannot see the device, verify GPU access in Docker Desktop and the host driver before installing anything else.
+
+## License
+
+The project source is licensed under [GNU AGPL version 3](LICENSE). Third-party software, models and datasets retain their own terms. See the [Ultralytics license](https://www.ultralytics.com/license) before redistribution or deployment.

@@ -1,0 +1,8 @@
+**
+!requirements/
+!requirements/*.txt
+!scripts/
+!scripts/check_cuda.py
+!tests/
+!tests/test_media.py
+!pyproject.toml
