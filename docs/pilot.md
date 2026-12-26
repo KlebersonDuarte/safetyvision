@@ -42,3 +42,15 @@ The run folder contains `run.json`, `pilot/args.yaml`, `pilot/results.csv`, `pil
 - The pilot freezes the first ten model modules and trains for five epochs at 640 pixels with AMP, AdamW and seed 42. Horizontal flips and brightness jitter are enabled once in the trainer. No external augmentation pass, scale jitter, translation or mosaic is used. The biggest validation mAP50-95 selects the checkpoint. The final standalone evaluation can differ slightly from the in-training validation curve.
 - These measurements describe annotated regions. They cannot establish equipment ownership, compliance, external validity or camera capacity. Use separately authorized, frozen real scenes before operational claims.
 
+## Reopen a saved run from any PowerShell directory
+
+Use the actual repository location on your computer. This example assumes a clone called safetyvision directly under your home folder. Change only the first line for another location.
+
+```powershell
+$repo = Join-Path $HOME "safetyvision"
+Set-Location -LiteralPath $repo -ErrorAction Stop
+.\.venv\Scripts\python.exe -m pytest -q -W error
+.\.venv\Scripts\python.exe -m scripts.pilot_charts runs/pilot-01
+```
+
+Open `people.png` for the two person-only evaluations, `learning.png` for unsmoothed epoch metrics and `classes.png` for the separate five-class evaluation. The chart renderer rejects incomplete runs. These commands do not launch training.
