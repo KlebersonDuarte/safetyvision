@@ -10,6 +10,8 @@ Keep private media, datasets, model weights, credentials and experiment outputs 
 
 The project includes an environment check, a [reproducible Construction-PPE audit](docs/dataset.md), an [annotation and augmentation exercise](docs/annotation.md) and a [local GPU baseline and pilot](docs/pilot.md). The web entry point is a build check. The inference API, full fine-tuning and multi-camera review are future milestones. No dataset, pretrained weights or camera are required for the checks below.
 
+The [visual validation review](docs/error-review.md) compares reference boxes and pilot predictions in a local browser. Use its confusion matrix to explore false positives, missed objects and class substitutions.
+
 ## Local checks
 
 Use Python 3.13 and Node.js 24. From the repository root in PowerShell, create an isolated environment and run the same lightweight checks as CI. If the Windows launcher does not list Python 3.13, replace the first line with `& "$env:LOCALAPPDATA\Programs\Python\Python313\python.exe" -m venv .venv` for a per-user installation. Skip that line when reusing an existing environment.
