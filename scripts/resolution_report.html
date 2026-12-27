@@ -49,6 +49,14 @@ footer{font-size:13px;color:#426174}
 const data=__DATA__;
 const el=id=>document.getElementById(id);
 const labels={gained:'Gained at 960',lost:'Lost at 960',both:'Correct at both',neither:'Missed at both'};
+if(data.tuned){
+  document.title='SafetyVision • YOLO26n vs YOLO26s';
+  document.querySelector('h1').textContent='Which regions change with the larger model?';
+  document.querySelector('header p').textContent='Selected checkpoints · Same 960 px input · Confidence ≥ 25% · IoU ≥ 0.50';
+  labels.gained='Only YOLO26s';
+  labels.lost='Only YOLO26n';
+  document.querySelector('article img:last-child').alt='Median latency, p95 latency and throughput';
+}
 if(data.sahi){
   document.title='SafetyVision • Full 960 vs SAHI';
   document.querySelector('h1').textContent='What changes with overlapping tiles?';
@@ -102,13 +110,14 @@ function show(){
     '<rect x="'+l+'" y="'+t+'" width="'+(r-l)+'" height="'+(b-t)+'" fill="none" stroke="#ffcc55" stroke-dasharray="5 3" vector-effect="non-scaling-stroke"/>').join(''):'';
   const first=panel('Reference · '+data.names[c.category],ref,grid?'Cyan label · Amber tiles':'Original label','#27e6ff',grid);
   const others=c.matches.map(({box,correct,iou},j)=>{
-    const method=data.sahi?(j?'SAHI + full':'Full 960'):(j?'960 px':'640 px');
+    const method=data.tuned?(j?'YOLO26s':'YOLO26n'):data.sahi?(j?'SAHI + full':'Full 960'):(j?'960 px':'640 px');
     const title=method+' · '+(box?data.names[box[0]]:'No match');
     const info=box?((correct?'Correct':'Wrong class')+' · '+(100*box[5]).toFixed(1)+'% · IoU '+iou.toFixed(3)):'No accepted pair for this region';
     return panel(title,box,info,correct?'#60ff9b':'#ffb14b');
   }).join('');
   el('case').innerHTML='<div class="line"><h2>'+labels[c.outcome]+' &nbsp; / &nbsp; '+data.names[c.category]+'</h2><b>Row '+c.row+' · Case '+i+'</b></div><div id="panels">'+first+others+'</div><p id="detail">Estimated short side &nbsp; '+c.short.toFixed(1)+' px → '+(1.5*c.short).toFixed(1)+' px &nbsp; · &nbsp; Same original crop, matched predictions only.</p>';
   history.replaceState(null,'','#'+i);
+  if(data.tuned)el('detail').textContent='Estimated short side at 960 · '+(1.5*c.short).toFixed(1)+' px  |  Matched predictions only. Human review required.';
   if(data.sahi)el('detail').textContent='Short side at 640 · '+c.short.toFixed(1)+' px  |  '+f.windows.length+' overlapping tiles + full 960  |  Matched predictions only. Human review required.';
 }
 el('prev').onclick=()=>{cursor=(cursor+filtered.length-1)%filtered.length;show()};

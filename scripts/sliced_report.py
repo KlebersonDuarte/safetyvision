@@ -169,9 +169,21 @@ def charts(folder, reports, gpu):
         ["Precision", "Recall", "Small-box recall", "Tiny no_helmet", "Tiny no_vest", "mAP50-95"],
         series,
     )
+    runtime_chart(
+        folder,
+        gpu,
+        "SAHI",
+        [
+            ("Full 960", reports["whole"]["runtime"], BLUE),
+            ("SAHI", reports["sliced"]["runtime"], TEAL),
+        ],
+    )
+
+
+def runtime_chart(folder, gpu, title, series):
     image, draw = canvas(
         565,
-        "SAHI   /   Cost per source image",
+        f"{title}   /   Cost per source image",
         f"{gpu}   |   FP32   |   {204 * ROUNDS} samples per mode   |   Independent row scales",
     )
     for i, (label, key, unit) in enumerate(
@@ -182,15 +194,13 @@ def charts(folder, reports, gpu):
             ("Peak GPU allocation", "allocated", "MiB"),
         ]
     ):
-        peak = max(reports[name]["runtime"][key] for name in ("whole", "sliced"))
+        peak = max(values[key] for _, values, _ in series)
         y = 153 + 105 * i
         text(draw, 20, y + 14, label, 21, bold=True)
-        for j, (name, title, color) in enumerate(
-            [("whole", "Full 960", BLUE), ("sliced", "SAHI", TEAL)]
-        ):
-            value = reports[name]["runtime"][key]
+        for j, (name, values, color) in enumerate(series):
+            value = values[key]
             h = y + j * 35
-            text(draw, 270, h, title, 18, color, True)
+            text(draw, 270, h, name, 18, color, True)
             end = 390 + 610 * value / peak
             draw.rectangle((390, h - 10, end, h + 10), fill=color)
             text(draw, end + 12, h, f"{value:.1f} {unit}", 20, color, True)

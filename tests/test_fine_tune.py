@@ -218,3 +218,43 @@ def test_watch_stops_on_stale_gpu_samples(tmp_path, monkeypatch):
     monkeypatch.setattr(report.time, "time", lambda: csv_file.stat().st_mtime + 180)
     assert not report.build(tmp_path, True)
     assert "Telemetry stopped" in (tmp_path / "index.html").read_text(encoding="utf-8")
+
+
+def test_replay_requires_the_selected_checkpoint_and_matching_metrics(tmp_path):
+    from scripts.resolution_benchmark import ROUNDS, WARMUP
+    from scripts.tuned_validation import verify_replay
+
+    run = completed(tmp_path, "yolo26s")
+    env = dict(torch="test", ultralytics="test", gpu="test", cuda="test")
+    run.update(env)
+    quality = dict(mean=run["tuned_all"]["mean"], **env)
+    timing = dict(
+        mode="pipeline",
+        resolution=960,
+        manifest=MANIFEST_SHA,
+        weights=run["selected_weights"],
+        batch=1,
+        precision="FP32",
+        warmup=WARMUP,
+        rounds=ROUNDS,
+        samples_ms=[20] * 204 * ROUNDS,
+        peak_allocated=1,
+        peak_reserved=2,
+        process_peak_rss=3,
+        **env,
+    )
+    assert verify_replay(run, quality, timing)["fps"] == 50
+    for change in ({"gpu": "other"}, {"weights": "other"}, {"resolution": 640}):
+        with pytest.raises(ValueError):
+            verify_replay(run, quality, timing | change)
+    with pytest.raises(ValueError, match="reproduce"):
+        verify_replay(run, quality | {"mean": dict.fromkeys(SCORES, 0.51)}, timing)
+    with pytest.raises(ValueError, match="Incompatible"):
+        verify_replay(run | {"status": "training"}, quality, timing)
+
+
+def test_tuned_review_rejects_incomplete_model_before_loading_weights(tmp_path):
+    from scripts.tuned_validation import measure
+
+    with pytest.raises(ValueError, match="Complete training"):
+        measure(tmp_path, tmp_path, tmp_path, "yolo26s", "quality")

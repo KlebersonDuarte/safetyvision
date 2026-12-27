@@ -26,7 +26,7 @@ def summarize(samples):
     )
 
 
-def benchmark(root, weights, size, mode):
+def benchmark(root, weights, size, mode, *, expected_sha=PILOT_SHA):
     import resource
 
     import cv2
@@ -34,7 +34,7 @@ def benchmark(root, weights, size, mode):
     import ultralytics
     from ultralytics import YOLO
 
-    checked(weights, PILOT_SHA)
+    checked(weights, expected_sha)
     manifest = checked(root / "manifest.jsonl", MANIFEST_SHA)
     rows = [r for r in map(json.loads, manifest.splitlines()) if r["split"] == "val"]
     if len(rows) != 204 or not torch.cuda.is_available():
@@ -88,7 +88,7 @@ def benchmark(root, weights, size, mode):
         mode=mode,
         resolution=size,
         manifest=MANIFEST_SHA,
-        weights=PILOT_SHA,
+        weights=expected_sha,
         gpu=torch.cuda.get_device_name(0),
         torch=torch.__version__,
         cuda=torch.version.cuda,
