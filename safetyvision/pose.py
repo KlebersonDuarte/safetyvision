@@ -31,11 +31,29 @@ def unique_best(scores):
     return index
 
 
-def match_poses(people, poses, size):
-    """Accept only distinct mutual best matches. No pose creates a person."""
-    w, h = size
+def match_boxes(people, boxes):
+    """Accept only distinct mutual best matches between two sets of person boxes."""
     by_person = defaultdict(list)
     reverse = {}
+    for j, target in boxes.items():
+        scores = []
+        for i, box in people.items():
+            value = overlap(box, target)
+            by_person[i].append((value, j))
+            scores.append((value, i))
+        if scores:
+            reverse[j] = unique_best(scores)
+    return {
+        i: j
+        for i, values in by_person.items()
+        if (j := unique_best(values)) is not None and reverse[j] == i
+    }
+
+
+def match_poses(people, poses, size):
+    """No pose creates a person."""
+    w, h = size
+    boxes = {}
     for j, pose in enumerate(poses):
         x, y, r, b = pose["box"]
         points = pose["points"]
@@ -49,18 +67,8 @@ def match_poses(people, poses, size):
             raise ValueError("Invalid COCO pose")
         if pose["score"] < POLICY["min_pose_score"]:
             continue
-        scores = []
-        for i, box in people.items():
-            value = overlap(box, pose["box"])
-            by_person[i].append((value, j))
-            scores.append((value, i))
-        if scores:
-            reverse[j] = unique_best(scores)
-    return {
-        i: j
-        for i, values in by_person.items()
-        if (j := unique_best(values)) is not None and reverse[j] == i
-    }
+        boxes[j] = pose["box"]
+    return match_boxes(people, boxes)
 
 
 def pose_region(person, item, points):
