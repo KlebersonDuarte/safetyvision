@@ -67,7 +67,7 @@ def test_pose_cannot_break_geometry_dispute_or_switch_owner():
             assert disputed == {0: [5], 1: [5]}
 
 
-@pytest.mark.parametrize("name", ["pose_report", "ownership_report"])
+@pytest.mark.parametrize("name", ["pose_report", "ownership_report", "segmentation_report"])
 def test_offline_template_escapes_embedded_data(tmp_path, name):
     source = Path(__file__).resolve().parents[1] / "scripts" / (name + ".py")
     payload = {"text": "</script><script>bad()"}

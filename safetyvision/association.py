@@ -7,7 +7,7 @@ from math import isfinite
 import numpy as np
 from PIL import Image
 
-from safetyvision import pose
+from safetyvision import pose, segmentation
 
 ITEMS = {
     "helmet": ("helmet", "no_helmet"),
@@ -214,7 +214,9 @@ def retain(size, detections, cutoff):
     return result
 
 
-def review_frame(image, detections, *, cutoff=0.25, capability="ppe", poses=None, guarded=False):
+def review_frame(
+    image, detections, *, cutoff=0.25, capability="ppe", poses=None, guarded=False, instances=None
+):
     """Return IDs into the supplied frame's detections, never a persistent identity."""
     if capability not in {"people_only", "ppe"}:
         raise ValueError("Unsupported capability")
@@ -236,6 +238,12 @@ def review_frame(image, detections, *, cutoff=0.25, capability="ppe", poses=None
         frame.update(policy_version=pose.POLICY["version"], pose_matches=matches)
     if guarded:
         frame["policy_version"] = GUARDED_VERSION + ("+pose" if poses is not None else "")
+    if instances is not None:
+        if guarded or poses is not None:
+            raise ValueError("Mask screening requires the fixed geometry control")
+        cues = {i: d for i, d in retained.items() if i not in people}
+        masks = segmentation.project(image.size, people, cues, instances)
+        frame.update(policy_version=segmentation.POLICY["version"], masks=masks)
     reviews = {i: dict(person_detection_id=i) for i in people}
     counts = {item: dict.fromkeys(STATES, 0) for item in ITEMS}
     flagged = set()
@@ -297,6 +305,18 @@ def review_frame(image, detections, *, cutoff=0.25, capability="ppe", poses=None
                 uncertain_position=bool(weak[pid]),
             )
             decisive = state in ("detected", "potentially_missing")
+            rejected = {}
+            if instances is not None and decisive and pid in masks["matches"]:
+                match = masks["matches"][pid]
+                for eid in ids:
+                    issue = segmentation.screen(match, masks["support"][eid])
+                    if issue:
+                        rejected[eid] = issue
+                if len(rejected) == len(ids):
+                    state, reason = "inconclusive", "ambiguous_owner"
+                    decisive = False
+                else:
+                    ids = [eid for eid in ids if eid not in rejected]
             if decisive:
                 unassigned.difference_update(ids)
             reviews[pid][item] = dict(
@@ -306,8 +326,12 @@ def review_frame(image, detections, *, cutoff=0.25, capability="ppe", poses=None
                 visibility=condition,
                 signal=signal,
                 evidence_ids=ids if decisive else [],
-                withheld_ids=[] if decisive else sorted(ids + disputed[pid] + weak[pid]),
+                withheld_ids=sorted(rejected)
+                if decisive
+                else sorted(ids + disputed[pid] + weak[pid]),
             )
+            if instances is not None:
+                reviews[pid][item]["mask_rejections"] = rejected
             if poses is not None:
                 reviews[pid][item]["region_source"] = "pose" if pid in refined else "geometry"
             counts[item][state] += 1

@@ -57,3 +57,8 @@
 !scripts/ownership_report.py
 !scripts/ownership_report.html
 !tests/test_ownership.py
+!safetyvision/segmentation.py
+!scripts/segmentation_benchmark.py
+!scripts/segmentation_report.py
+!scripts/segmentation_report.html
+!tests/test_segmentation.py

@@ -24,6 +24,10 @@ function display(){
  const view=el('zoom').checked?[(x+r-side)/2,(y+b-side)/2,side,side]:[0,0,w,h];
  el('panels').replaceChildren();
  el('description').textContent='Row '+e.row+' · '+pretty(e.item)+' · '+(key.startsWith('changes')?'Changed state':'Provisional review')+' · '+pretty(e.expected||'unreviewed');
+ if(f.segment){
+  const status=key==='changes'?'Link review':(key==='focus'?'Joint review':'Review')+' · '+pretty(e.expected);
+  el('description').textContent='Row '+e.row+' · '+pretty(e.item)+' · '+status;
+ }
  if(e.reference!==undefined){
   el('description').textContent='Row '+e.row+' · '+pretty(e.item)+' · Compare the proposed owner (white) with the reviewed person (cyan).';
  }
@@ -32,6 +36,10 @@ function display(){
   const panel=document.createElement('article'),title=document.createElement('h3'),desc=document.createElement('p');
   const svg=node('svg',{viewBox:view.join(' ')});
   svg.append(node('image',{width:w,height:h,href:f.image}));
+  const masks=f[mode].masks, match=masks?.matches[id];
+  if(match!==undefined && el('mask').checked){
+   svg.append(node('image',{width:w,height:h,href:'overlays/'+e.row+'-'+match+'.png',opacity:0.45}));
+  }
   const check=f[mode].reviews.find(r=>r.person_detection_id===id)?.[e.item];
   title.textContent=label+' · '+(check?pretty(check.state):'missed person');
   box(svg,person,'white');
@@ -46,9 +54,11 @@ function display(){
    const cues=[...check.evidence_ids,...check.withheld_ids].map(j=>{
      const [c,v,...xy]=f.boxes[j];
      box(svg,xy,check.evidence_ids.includes(j)?'#ff8e24':'#dc8cff');
-     return ['person','helmet','vest','no_helmet','no_vest'][c]+' '+(v*100).toFixed(1)+'%';
+     const support=match===undefined?'':' / '+(masks.support[j][match]*100).toFixed(0)+'% inside';
+     return ['person','helmet','vest','no_helmet','no_vest'][c]+' '+(v*100).toFixed(1)+'%'+support;
    });
    desc.textContent='P'+id+' · '+(check.region_source||'geometry')+' · '+pretty(check.reason_code)+(check.signal==='crowding'?' (overlap)':'')+' · '+(cues.join(', ')||'no linked cue');
+   if(masks && match===undefined)desc.textContent+=' · no mask match';
   }else desc.textContent='Reference only. No assessment for a missed person.';
   panel.append(title,svg,desc);el('panels').append(panel);
  }
@@ -62,6 +72,7 @@ for(const option of el('group').options)option.disabled=!data.cohorts[option.val
 el('group').value=Array.from(el('group').options).find(o=>!o.disabled).value;
 el('group').onchange=populate;
 for(const id of ['case','zoom','skeleton'])el(id).onchange=display;
+if(el('mask'))el('mask').onchange=display;
 for(const [id,step] of [['prev',-1],['next',1]])el(id).onclick=()=>{
  const menu=el('case');menu.selectedIndex=(menu.selectedIndex+menu.length+step)%menu.length;display();
 };

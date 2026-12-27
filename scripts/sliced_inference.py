@@ -35,7 +35,7 @@ def serialize(predictions):
     ]
 
 
-def run(root, weights, mode, *, tuned=False, limits=None, review=None):
+def run(root, weights, mode, *, tuned=False, limits=None, review=None, save_artifacts=None):
     import resource
 
     import cv2
@@ -172,6 +172,8 @@ def run(root, weights, mode, *, tuned=False, limits=None, review=None):
                     samples.append((time.perf_counter_ns() - start) / 1e6)
                     if tuned and iteration == 0:
                         replay[row["row_id"]] = boxes
+                        if save_artifacts is not None:
+                            save_artifacts(row["row_id"])
                 print(summarize(samples[-len(rows) :]), flush=True)
             record.update(samples_ms=samples, rounds=ROUNDS, warmup=WARMUP, **summarize(samples))
             if tuned:
