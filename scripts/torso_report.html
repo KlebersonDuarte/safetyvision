@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SafetyVision | Torso review</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f0f5f6;color:#112f44;font:16px/1.5 system-ui}
+main{max-width:1180px;margin:auto;padding:22px}h1,h2,p{margin:0 0 12px}h1{font-size:clamp(24px,4vw,36px)}
+header{background:#112f44;color:white;padding:24px 28px;border-radius:15px}
+small{color:#82e4cd;font-weight:700;letter-spacing:2px}header p{color:#c8e6eb;margin:0}
+section{background:white;border:1px solid #d4e4e8;border-radius:15px;padding:22px;margin-top:18px}
+.grid{display:grid;gap:16px;grid-template-columns:1fr 1fr}
+img{display:block;width:100%}a{color:#0758a1;font-weight:600;text-underline-offset:3px}
+.scroll{overflow:auto}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:9px;border-bottom:1px solid #dee7ea;white-space:nowrap}
+th{background:#edf4f5}select{font:inherit;padding:6px;border-radius:6px;color:inherit}
+.hit{color:#00766c}.miss{color:#a54617}summary{cursor:pointer;font-weight:700}
+#links{display:flex;gap:10px;flex-wrap:wrap}#links a{padding:6px 12px;border:1px solid;border-radius:8px}
+@media(max-width:850px){.grid{grid-template-columns:1fr}main{padding:10px}section{padding:13px}}
+</style>
+<main>
+<header><small>SAFETYVISION &nbsp; / &nbsp; VALIDATION &nbsp; / &nbsp; YOLO26s</small>
+<h1>Can a closer look resolve a torso?</h1>
+<p>204 images · 25% confidence · IoU ≥ 0.50 · Review only. A box match cannot establish compliance.</p></header>
+<section><h2>Explicit no_vest detections</h2>
+<div class="scroll"><table><thead><tr><th>Method</th><th>Hits</th><th>Extra / wrong</th><th>Misses</th>
+<th>Precision</th><th>Recall</th><th>Small hits</th></tr></thead><tbody id="methods"></tbody></table></div>
+<p id="gain"></p><p id="scope"></p></section>
+<div class="grid">
+<section><a href="audit.png"><img src="audit.png" alt="Match counts by scale, visibility and blocking"></a>
+<p>Size is a projection proxy. A visible obstruction may cover only a small part of the torso. Unknown includes clothing, placement and ownership doubts.</p></section>
+<section><a href="runtime.png"><img src="runtime.png" alt="Median and tail latency, throughput and memory"></a>
+<p id="active"></p><p>Timings include decoding and filtering. A single source is processed at a time. Selective SAHI reuses the earlier quality capture.</p></section>
+</div>
+<section><h2>Explore added detections</h2>
+<p>Open a case to compare the cyan reference with the amber prediction. The score is confidence. A nearby reference below the IoU cutoff remains unmatched.</p>
+<div id="links"></div></section>
+<section><h2>Reference ledger</h2>
+<p>Prediction-blind visual pass by Codex. A second reviewer is still needed. Insufficient or unresolved evidence calls for abstention. All annotations remain in the evaluation.</p>
+<label>Show <select id="filter"><option value="all">All references</option><option value="recovered">Recovered by ROI</option>
+<option value="inconclusive">Inconclusive</option><option value="garment">Garment dispute</option>
+<option value="occlusion">Blocking prevents review</option><option value="crop">Cropped at edge</option>
+<option value="unanchored">Miss without person anchor</option></select></label> &nbsp; <span id="count"></span>
+<div class="scroll"><table><thead><tr><th>Row / box</th><th>Short @640</th><th>Review</th><th>Blocking</th>
+<th>Targeted</th><th>Full</th><th>ROI</th><th>SAHI</th></tr></thead><tbody id="ledger"></tbody></table></div>
+</section></main>
+<script>
+const data=__SUMMARY__, el=id=>document.getElementById(id);
+const pct=n=>(100*n).toFixed(1)+'%', modes=['whole','roi','sahi'];
+function row(id,items){
+ const tr=el(id).insertRow();
+ for(const item of items)tr.insertCell().append(item);
+}
+function link(mode,event,label,hit){
+ const a=document.createElement('a');
+ a.href=mode+'/index.html#'+event;
+ a.textContent=label;a.className=hit?'hit':'miss';
+ return a;
+}
+for(const [i,m] of modes.entries()){
+ const c=data.reports[m].classes.no_vest;
+ row('methods',[['Full 960','Full + person ROI','Selective SAHI'][i],c.tp,c.fp,c.fn,pct(c.precision),pct(c.recall),
+ data.groups.tiny[m]+'/'+data.groups.tiny.total]);
+}
+const recovered=r=>r.matches.roi&&!r.matches.whole;
+const uncertain=r=>r.visibility!=='sufficient';
+const hits=data.rows.filter(recovered);
+el('gain').textContent=hits.length+' reference matches recovered by ROI. '+hits.filter(uncertain).length+
+ ' of these remain inconclusive in the visual review. '+data.rows.filter(uncertain).length+' of '+data.rows.length+' labels need a second look.';
+el('scope').textContent=data.crops+' crops across '+data.activated+' images. '+data.groups.all.missed_without_anchor+
+ ' missed references had no detected person in the expected position.';
+const t=data.times.active;
+el('active').textContent=t?'On frames triggering crops, median latency reached '+t.p50_ms.toFixed(1)+' ms and p95 reached '+t.p95_ms.toFixed(1)+' ms.':'No activated frames.';
+for(const d of data.added){
+ const label='Row '+d.row+' · '+d.category+' '+pct(d.score)+(d.hit?' · hit':' · FP');
+ el('links').append(link('roi',d.event,label,d.hit));
+}
+function update(){
+ const f=el('filter').value;
+ const subset=data.rows.filter(r=>f==='all'||r.reason===f||(f==='recovered'&&recovered(r))||
+ (f==='inconclusive'&&uncertain(r))||(f==='unanchored'&&!r.anchored&&!r.matches.whole));
+ el('ledger').replaceChildren();el('count').textContent=subset.length+' cases';
+ for(const r of subset)row('ledger',[r.row+' / '+r.reference,r.side.toFixed(1)+' px',r.reason,r.obstruction.replace('_',' '),
+ r.targeted?'Yes':'No',...modes.map(m=>link(m,r.links[m],r.matches[m]?'Hit':'Miss',r.matches[m]))]);
+}
+el('filter').onchange=update;update();
+</script></html>

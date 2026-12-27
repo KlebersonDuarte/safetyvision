@@ -30,7 +30,7 @@ footer{padding:16px 0;color:#506576}
 </style>
 <header><h1>SafetyVision &nbsp; / &nbsp; Error review</h1><span>YOLO26n &nbsp; · &nbsp; Validation &nbsp; · &nbsp; Confidence ≥ 25% &nbsp; · &nbsp; IoU ≥ 0.50</span></header>
 <main>
-<a href="../index.html" id="back" hidden>← Calibration summary</a>
+<a href="../index.html" id="back" hidden>← Experiment summary</a>
 <nav>
 <select aria-label="Case filter" id="filter"><option value="all">All cases</option><option value="extra">Extra detection</option><option value="miss">Missed reference</option><option value="wrong">Wrong class</option><option value="hit">Correct</option></select>
 <button id="prev">← Previous</button><button id="next">Next →</button>
@@ -88,7 +88,11 @@ function show(){
   const candidate = frame.preds[p??alt];
   const rLabel = ref ? names[a] : near ? 'Nearest '+names[b] : 'No match';
   const pLabel = candidate ? names[candidate[0]]+'   '+pct(candidate[5]) : 'No match';
-  el('grid').innerHTML=panel(frame,'Original',[],null,'',view)+
+  const crop=data.windows?.[id+'/'+p];
+  const source=crop&&el('zoom').checked
+    ? panel(frame,'ROI input · '+crop[2]+' px → 640 px',[],null,'',[...crop,crop[2]])
+    : panel(frame,'Original',[],null,'',view);
+  el('grid').innerHTML=source+
     panel(frame,'Reference   ·   '+rLabel,frame.refs,r??alt,'#20eaff',view)+
     panel(frame,(!pred&&near?'Candidate':data.setting?'YOLO26s':'Pilot')+'   ·   '+pLabel,frame.preds,p??alt,'#ffac19',view);
   el('result').textContent={
@@ -109,7 +113,7 @@ function show(){
   if(data.setting){
     const cls=pred?b:a;
     el('details').textContent+=' · '+names[cls]+' ≥ '+pct(frame.limits[cls]);
-    if(data.offsets && p!==null && p>=data.offsets[id])el('result').textContent+=' Added by selective SAHI.';
+    if(data.offsets && p!==null && p>=data.offsets[id])el('result').textContent+=' Added by '+(data.supplement||'selective SAHI')+'.';
   }
   history.replaceState(null,'','#'+i);
 }

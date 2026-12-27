@@ -12,6 +12,7 @@ from scripts.pilot import checked
 from scripts.prepare_ppe import NAMES
 from scripts.resolution_benchmark import ROUNDS, WARMUP, summarize
 from scripts.selection import SMALL_SHA, select
+from scripts.torso_roi import POLICY, refine
 from scripts.validation_predictions import PILOT_SHA
 from scripts.verify_ppe import MANIFEST_SHA
 
@@ -73,10 +74,13 @@ def run(root, weights, mode, *, tuned=False, limits=None):
         device="cuda:0",
         half=False,
         confidence_threshold=0.05 if tuned else (0.001 if capture else CUTOFF),
-        image_size=FULL if mode == "whole" else TILE,
+        image_size=FULL if mode in ("whole", "roi") else TILE,
     )
     if model.model.names != dict(enumerate(NAMES)):
         raise ValueError("Unexpected checkpoint classes")
+    # Keep crop predictor setup independent from the full-frame adapter.
+    if mode == "roi":
+        crop_model = ultralytics.YOLO(str(weights))
     slicing = dict(
         slice_height=TILE,
         slice_width=TILE,
@@ -91,7 +95,7 @@ def run(root, weights, mode, *, tuned=False, limits=None):
 
     def infer(buf):
         rgb = cv2.cvtColor(cv2.imdecode(buf, cv2.IMREAD_COLOR), cv2.COLOR_BGR2RGB)
-        if mode == "whole":
+        if mode in ("whole", "roi"):
             result = get_prediction(rgb, model, verbose=0)
         else:
             model.groups = []
@@ -109,6 +113,8 @@ def run(root, weights, mode, *, tuned=False, limits=None):
         boxes = serialize(result.object_prediction_list)
         if limits is None:
             return boxes
+        if mode == "roi":
+            return refine(crop_model, rgb, select(boxes, limits), limits)
         if mode == "whole":
             return select(boxes, limits)
         return select(serialize(model.latest), limits, boxes, max(rgb.shape[:2]))
@@ -129,6 +135,8 @@ def run(root, weights, mode, *, tuned=False, limits=None):
         merge=MERGE,
         confidence=model.confidence_threshold,
     )
+    if mode == "roi":
+        record["roi"] = POLICY
     with torch.inference_mode():
         if capture:
             images = {}
@@ -167,9 +175,10 @@ def run(root, weights, mode, *, tuned=False, limits=None):
             record.update(samples_ms=samples, rounds=ROUNDS, warmup=WARMUP, **summarize(samples))
             if tuned:
                 record.update(limits=limits, replay=replay)
-    predictor = model.model.predictor
-    if predictor.device.type != "cuda" or predictor.model.fp16:
-        raise RuntimeError("Expected CUDA FP32")
+    for detector in [model.model, crop_model] if mode == "roi" else [model.model]:
+        predictor = detector.predictor
+        if predictor is None or predictor.device.type != "cuda" or predictor.model.fp16:
+            raise RuntimeError("Expected CUDA FP32")
     record.update(
         peak_allocated=torch.cuda.max_memory_allocated(),
         peak_reserved=torch.cuda.max_memory_reserved(),
@@ -183,13 +192,15 @@ if __name__ == "__main__":
     parser.add_argument("dataset", type=Path)
     parser.add_argument("weights", type=Path)
     parser.add_argument("output", type=Path)
-    parser.add_argument("mode", choices=["quality", "whole", "sliced"])
+    parser.add_argument("mode", choices=["quality", "whole", "sliced", "roi"])
     parser.add_argument("--tuned", action="store_true")
     parser.add_argument("--policy", type=Path)
     args = parser.parse_args()
     if args.output.exists():
         raise FileExistsError(args.output)
     limits = None
+    if args.mode == "roi" and not args.tuned:
+        parser.error("ROI requires --tuned and --policy")
     if args.policy:
         policy = json.loads(args.policy.read_bytes())
         if policy["weights"] != SMALL_SHA or policy["manifest"] != MANIFEST_SHA:
