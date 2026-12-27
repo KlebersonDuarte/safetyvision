@@ -37,3 +37,8 @@
 !scripts/calibration_report.py
 !scripts/calibration_report.html
 !tests/test_calibration.py
+!scripts/torso_roi.py
+!scripts/torso_audit.py
+!scripts/torso_report.py
+!scripts/torso_report.html
+!tests/test_torso.py
