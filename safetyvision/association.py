@@ -16,6 +16,7 @@ ITEMS = {
 STATES = ("detected", "potentially_missing", "not_detected", "inconclusive")
 LABELS = {"person", *[label for pair in ITEMS.values() for label in pair]}
 GUARDED_VERSION = "ownership-v2"
+DUPLICATE_IOU = 0.50
 POLICY = {
     "version": "body-regions-v1",
     "helmet": (0.0, 0.32),
@@ -260,7 +261,11 @@ def review_frame(image, detections, *, cutoff=0.25, capability="ppe", poses=None
             separate = (
                 guarded
                 and len(cues) == 1
-                and any(coverage(a, b) == 0 for j, a in enumerate(boxes) for b in boxes[j + 1 :])
+                and any(
+                    pose.overlap(a, b) < DUPLICATE_IOU
+                    for j, a in enumerate(boxes)
+                    for b in boxes[j + 1 :]
+                )
             )
             others = [box for i, box in people.items() if i != pid]
             condition, signal = visibility(

@@ -42,6 +42,12 @@ def test_separate_same_class_cues_are_not_confirmation():
     assert result["unassigned_ids"] == [1, 2]
 
 
+@pytest.mark.parametrize("shift, expected", [(10, "detected"), (30, "inconclusive")])
+def test_overlapping_helmets_require_duplicate_support(shift, expected):
+    items = [person(), head(), head(20 + shift)]
+    assert review_frame(scene(), items, guarded=True)["reviews"][0]["helmet"]["state"] == expected
+
+
 def scene():
     return Image.fromarray(np.random.default_rng(11).integers(0, 256, (420, 640), dtype=np.uint8))
 
