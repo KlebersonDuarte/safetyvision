@@ -88,3 +88,52 @@ def test_pose_cannot_restore_cropped_head():
     people = [Detection("person", 0.9, (50, 0, 350, 350))]
     frame = review_frame(Image.new("RGB", SIZE), people, poses=[skeleton()])
     assert frame["reviews"][0]["helmet"]["reason_code"] == "region_cropped"
+
+
+def test_new_cohort_must_exclude_prior_groups():
+    from scripts.pose_report import validate_cohorts
+
+    cohorts = {"controls": [dict(row=1)], "focus": [dict(row=2)], "challenge": [dict(row=3)]}
+    validate_cohorts(cohorts, {1: "a", 2: "a", 3: "b"})
+    with pytest.raises(ValueError, match="Overlapping"):
+        validate_cohorts(cohorts, {1: "a", 2: "a", 3: "a"})
+
+
+def test_review_rejects_different_detections():
+    import json
+
+    from safetyvision.association import POLICY
+    from scripts.pose_report import check_capture
+
+    record = dict(
+        limits=[0.25] * 5,
+        association=json.loads(json.dumps(POLICY)),
+        pose_policy=None,
+        pose_weights=None,
+        replay={"1": dict(boxes=[], poses=None)},
+    )
+    check_capture(record, "geometry", {"1": []})
+    with pytest.raises(ValueError, match="Different detections"):
+        check_capture(record, "geometry", {"1": [[0, 0.7, 10, 10, 30, 40]]})
+
+
+def test_change_review_requires_exact_ids(tmp_path):
+    from scripts.pose_report import changed_cases
+
+    def decision(state):
+        return dict(
+            reviews=[
+                dict(
+                    person_detection_id=2,
+                    helmet=dict(state=state),
+                    high_visibility_clothing=dict(state="not_detected"),
+                )
+            ]
+        )
+
+    frames = {1: dict(geometry=decision("inconclusive"), pose=decision("detected"))}
+    file = tmp_path / "changes.csv"
+    assert changed_cases(frames, file)[0]["expected"] is None
+    file.write_text("row,detection,item,expected\n1,3,helmet,detected\n")
+    with pytest.raises(ValueError, match="Invalid change"):
+        changed_cases(frames, file)
