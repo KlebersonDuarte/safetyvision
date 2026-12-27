@@ -215,7 +215,15 @@ def retain(size, detections, cutoff):
 
 
 def review_frame(
-    image, detections, *, cutoff=0.25, capability="ppe", poses=None, guarded=False, instances=None
+    image,
+    detections,
+    *,
+    cutoff=0.25,
+    capability="ppe",
+    poses=None,
+    guarded=False,
+    instances=None,
+    obstructions=None,
 ):
     """Return IDs into the supplied frame's detections, never a persistent identity."""
     if capability not in {"people_only", "ppe"}:
@@ -317,6 +325,15 @@ def review_frame(
                     decisive = False
                 else:
                     ids = [eid for eid in ids if eid not in rejected]
+            if (
+                state == "potentially_missing"
+                and obstructions
+                and any(i in obstructions for i in ids)
+            ):
+                state, reason = "inconclusive", "possible_obstruction"
+                condition, signal = "unknown", "linear_edge"
+                decisive = False
+                ids = owned[pid]
             if decisive:
                 unassigned.difference_update(ids)
             reviews[pid][item] = dict(
