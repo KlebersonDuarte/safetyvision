@@ -8,13 +8,15 @@ Keep private media, datasets, model weights, credentials and experiment outputs 
 
 ## Current scope
 
-The project includes an environment check, a [reproducible Construction-PPE audit](docs/dataset.md), an [annotation and augmentation exercise](docs/annotation.md) and a [local GPU baseline and pilot](docs/pilot.md). The web entry point is a build check. The inference API, full fine-tuning and multi-camera review are future milestones. No dataset, pretrained weights or camera are required for the checks below.
+The project includes an environment check, a [reproducible Construction-PPE audit](docs/dataset.md), an [annotation and augmentation exercise](docs/annotation.md) and a [local GPU baseline and pilot](docs/pilot.md). The web entry point is a build check. The inference API and multi-camera review are future milestones. No dataset, pretrained weights or camera are required for the checks below.
 
 The [visual validation review](docs/error-review.md) compares reference boxes and pilot predictions in a local browser. Use its confusion matrix to explore false positives, missed objects and class substitutions.
 
 The [resolution comparison](docs/resolutions.md) pairs each reference across 640 and 960, compares GPU latency and memory, and isolates an optional contrast experiment.
 
 The [SAHI experiment](docs/sahi.md) tests overlapping tiles against a full 960 pass. Explore recovered and lost matches, false positives, throughput and the cost of processing small regions.
+
+The [full fine-tuning guide](docs/fine-tuning.md) covers sequential YOLO26s and YOLO26n training, live curves, checkpoint recovery, per-class validation and matched GPU benchmarks.
 
 ## Local checks
 
