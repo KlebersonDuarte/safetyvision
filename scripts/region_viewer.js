@@ -25,8 +25,12 @@ function display(){
  el('panels').replaceChildren();
  el('description').textContent='Row '+e.row+' · '+pretty(e.item)+' · '+(key.startsWith('changes')?'Changed state':'Provisional review')+' · '+pretty(e.expected||'unreviewed');
  if(f.segment){
-  const status=key==='changes'?'Link review':(key==='focus'?'Joint review':'Review')+' · '+pretty(e.expected);
+  const status=key==='changes'||key==='obstructions'?'Link review':(key==='focus'?'Joint review':'Review')+' · '+pretty(e.expected);
   el('description').textContent='Row '+e.row+' · '+pretty(e.item)+' · '+status;
+ }
+ if(f.selective){
+  const reasons=f.selective.routing.reasons.map(pretty);
+  el('route').textContent=reasons.length?'Mask pass · '+reasons.join(' + ')+'. Yellow line = possible obstruction.':'Geometry only · No mask pass requested.';
  }
  if(e.reference!==undefined){
   el('description').textContent='Row '+e.row+' · '+pretty(e.item)+' · Compare the proposed owner (white) with the reviewed person (cyan).';
@@ -54,6 +58,11 @@ function display(){
    const cues=[...check.evidence_ids,...check.withheld_ids].map(j=>{
      const [c,v,...xy]=f.boxes[j];
      box(svg,xy,check.evidence_ids.includes(j)?'#ff8e24':'#dc8cff');
+     const line=f[mode].routing?.lines[j];
+     if(line){
+       const [x1,y1,x2,y2]=line;
+       svg.append(node('line',{x1,y1,x2,y2,stroke:'#ffed38','stroke-width':3,'vector-effect':'non-scaling-stroke'}));
+     }
      const support=match===undefined?'':' / '+(masks.support[j][match]*100).toFixed(0)+'% inside';
      return ['person','helmet','vest','no_helmet','no_vest'][c]+' '+(v*100).toFixed(1)+'%'+support;
    });
