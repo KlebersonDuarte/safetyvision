@@ -22,6 +22,8 @@ The [threshold and selective SAHI study](docs/calibration.md) reviews YOLO26s er
 
 The [torso visibility audit](docs/torso-review.md) examines disputed no_vest labels, defines inconclusive reviews and compares person-guided crops with full-frame inference and selective SAHI.
 
+The [person-level PPE review](docs/association.md) links evidence to head and torso regions, screens visibility and compares full-frame and ROI decisions against separate local review ledgers.
+
 ## Local checks
 
 Use Python 3.13 and Node.js 24. From the repository root in PowerShell, create an isolated environment and run the same lightweight checks as CI. If the Windows launcher does not list Python 3.13, replace the first line with `& "$env:LOCALAPPDATA\Programs\Python\Python313\python.exe" -m venv .venv` for a per-user installation. Skip that line when reusing an existing environment.
