@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'">
+__REFRESH__
+<title>SafetyVision · Training</title>
+<style>
+*{box-sizing:border-box}
+body{background:#eff4f4;color:#112f44;font:16px/1.5 system-ui;margin:auto;padding:20px;max-width:1500px}
+article,section{border-radius:16px;background:white;padding:18px}
+article{background:#112f44;color:white;margin-bottom:18px}
+small{color:#99e1da;font-weight:600}h1,h2,p{margin:5px 0}
+header{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap}
+strong{color:#00766c;text-transform:uppercase;font-size:14px}
+main{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:12px 0}
+img{width:100%;display:block;margin-top:12px}
+progress{width:100%;accent-color:#00766c}
+footer{color:#506576;font-size:14px}
+@media(max-width:1000px){main{grid-template-columns:1fr}body{padding:10px}section{padding:12px}}
+</style>
+<article>
+<header><small>SAFETYVISION &nbsp; / &nbsp; TRAINING</small><small>Snapshot · __STAMP__</small></header>
+<h1>Full fine-tuning at 960 px</h1>
+<p>691 training images · 204 validation images · Batch 8 · AMP · Seed 42 · Early stopping after 10 epochs without improvement</p>
+<p>Latest sample &nbsp; __GPU__</p>
+</article>
+__RESULT__
+<main>__CARDS__</main>
+<footer>Training curves show unsmoothed values. The selected checkpoint is evaluated again in FP32. GPU samples include other applications. Verify the snapshot time before interpreting progress. Human review only.</footer>
+</html>

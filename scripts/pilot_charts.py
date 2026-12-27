@@ -50,10 +50,10 @@ def bars(path, title, subtitle, labels, series):
     image.save(path)
 
 
-def curves(path, rows):
+def curves(path, rows, model="YOLO26n"):
     image, draw = canvas(
         868,
-        "Training progress   /   YOLO26n",
+        f"Training progress   /   {model}",
         "Validation on five classes    |    Unsmoothed values    |    Horizontal axis = epoch",
     )
     panels = [
@@ -89,7 +89,8 @@ def curves(path, rows):
                 anchor="rm",
             )
         xs = [x + 80 + i * 438 / max(1, len(rows) - 1) for i in range(len(rows))]
-        for pos, row in zip(xs, rows, strict=True):
+        step = max(1, (len(rows) + 8) // 10)
+        for pos, row in zip(xs[::step], rows[::step], strict=True):
             text(draw, pos, y + 324, str(int(row["epoch"])), 18, GRAY, anchor="mm")
         for key, label, color, offset in [(a, first, TEAL, 22), (b, second, ORANGE, 262)]:
             last = rows[-1][key]
@@ -98,9 +99,10 @@ def curves(path, rows):
             points = [
                 (pos, y + 300 - row[key] * 200 / limit) for pos, row in zip(xs, rows, strict=True)
             ]
-            draw.line(points, color, 4)
+            if len(points) > 1:
+                draw.line(points, color, 4)
             for point in points:
-                draw.circle(point, 6, fill=color)
+                draw.circle(point, 3 if len(rows) > 20 else 6, fill=color)
     image.save(path)
 
 

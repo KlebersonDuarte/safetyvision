@@ -101,8 +101,8 @@ def analyze(frames, cutoff):
     return dict(matrix=matrix, counts=counts(matrix), size=size, family=family, events=events)
 
 
-def read_frames(root, record):
-    if record["weights"] != PILOT_SHA or record["manifest"] != MANIFEST_SHA:
+def read_frames(root, record, *, expected_sha=PILOT_SHA):
+    if record["weights"] != expected_sha or record["manifest"] != MANIFEST_SHA:
         raise ValueError("Mismatched pilot or split")
     frames = []
     entries = record["predictions"]

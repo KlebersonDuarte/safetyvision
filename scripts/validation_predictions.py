@@ -42,12 +42,12 @@ def enhance_luminance(rgb):
     return cv2.cvtColor(lab, cv2.COLOR_LAB2RGB)
 
 
-def capture(root, weights, scratch, resolution=640, clahe=False):
+def capture(root, weights, scratch, resolution=640, clahe=False, *, expected_sha=PILOT_SHA):
     import torch
     from ultralytics import YOLO, __version__
     from ultralytics.models.yolo.detect.val import DetectionValidator
 
-    checked(weights, PILOT_SHA)
+    checked(weights, expected_sha)
     rows = stage_validation(root, scratch)
     data = scratch / "validation.yaml"
     # The dataset reader requires a train key even for validation-only runs.
@@ -102,7 +102,7 @@ def capture(root, weights, scratch, resolution=640, clahe=False):
     if set(predictions) != set(rows.values()) or len(rows) != 204:
         raise ValueError("Incomplete validation run")
     return dict(
-        weights=PILOT_SHA,
+        weights=expected_sha,
         manifest=MANIFEST_SHA,
         ultralytics=__version__,
         resolution=resolution,

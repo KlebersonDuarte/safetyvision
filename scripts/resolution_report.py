@@ -19,12 +19,12 @@ SIZES = (640, 960)
 MIB = 2**20
 
 
-def load_timing(record, mode, size):
+def load_timing(record, mode, size, *, expected_sha=PILOT_SHA):
     expected = {
         "mode": mode,
         "resolution": size,
         "manifest": MANIFEST_SHA,
-        "weights": PILOT_SHA,
+        "weights": expected_sha,
         "batch": 1,
         "precision": "FP32",
         "warmup": WARMUP,
@@ -48,14 +48,14 @@ def load_timing(record, mode, size):
     }
 
 
-def validation(root, record, size, contrast="original"):
+def validation(root, record, size, contrast="original", *, expected_sha=PILOT_SHA):
     if record["resolution"] != size or record.get("contrast", "original") != contrast:
         raise ValueError("Mismatched validation configuration")
     if set(record["per_class"]) != set(NAMES):
         raise ValueError("Missing validation classes")
     for row in (record["mean"], *record["per_class"].values()):
         scores(row[k] for k in SCORES)
-    frames = read_frames(root, record)
+    frames = read_frames(root, record, expected_sha=expected_sha)
     report = analyze(frames, CUTOFF)
     pairings = {
         (row, r): (p, a == b, score)
