@@ -127,3 +127,45 @@ def test_invalid_frame_fails(invalid):
 def test_invalid_cutoff(cutoff):
     with pytest.raises(ValueError):
         review_frame(scene(), [], cutoff=cutoff)
+
+
+def test_missing_person_counts_as_a_missed_absence():
+    from scripts.association_report import score
+
+    record = dict(
+        row=10,
+        person=0,
+        item="helmet",
+        cue=1,
+        expected="potentially_missing",
+        visibility="sufficient",
+    )
+    scores = score([record], {10: dict(links={}, reviews=[], mode="whole")})
+    assert scores["missed_absences"] == scores["missed_person_items"] == 1
+    assert scores["abstentions"] == 0
+
+
+def test_owner_is_separate_from_equipment_class():
+    from scripts.association_report import align, evaluate
+    from scripts.prepare_ppe import Box
+
+    ref = Box(1, 0.5, 0.25, 0.1, 0.1)
+    assert align([ref], [Box(3, 0.5, 0.25, 0.1, 0.1)]) == {0: 0}
+    case = dict(person=0, item="helmet", cue=1)
+    frame = review_frame(scene(), [person(), person(260), head(260)])
+    frame["links"] = {0: 0, 1: 2}
+    assert evaluate(case, frame)["ownership"] == "wrong_owner"
+
+
+def test_reject_duplicate_reference_owner(tmp_path):
+    from scripts.association_report import ledger
+    from scripts.prepare_ppe import Box
+
+    path = tmp_path / "controls.csv"
+    path.write_text(
+        "row,person,item,cue,state,visibility\n"
+        "2,0,helmet,2,detected,sufficient\n2,1,helmet,2,detected,sufficient\n"
+    )
+    refs = [Box(i, 0.5, 0.5, 0.1, 0.1) for i in [0, 0, 1]]
+    with pytest.raises(ValueError, match="ownership"):
+        ledger(path, {2: refs})
