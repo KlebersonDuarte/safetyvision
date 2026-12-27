@@ -20,6 +20,8 @@ The [full fine-tuning guide](docs/fine-tuning.md) covers sequential YOLO26s and 
 
 The [threshold and selective SAHI study](docs/calibration.md) reviews YOLO26s errors, fits per-class confidence limits by scene group and measures small-object recovery and latency.
 
+The [torso visibility audit](docs/torso-review.md) examines disputed no_vest labels, defines inconclusive reviews and compares person-guided crops with full-frame inference and selective SAHI.
+
 ## Local checks
 
 Use Python 3.13 and Node.js 24. From the repository root in PowerShell, create an isolated environment and run the same lightweight checks as CI. If the Windows launcher does not list Python 3.13, replace the first line with `& "$env:LOCALAPPDATA\Programs\Python\Python313\python.exe" -m venv .venv` for a per-user installation. Skip that line when reusing an existing environment.
