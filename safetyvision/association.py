@@ -7,6 +7,8 @@ from math import isfinite
 import numpy as np
 from PIL import Image
 
+from safetyvision import pose
+
 ITEMS = {
     "helmet": ("helmet", "no_helmet"),
     "high_visibility_clothing": ("vest", "no_vest"),
@@ -163,7 +165,7 @@ def retain(size, detections, cutoff):
     return result
 
 
-def review_frame(image, detections, *, cutoff=0.25, capability="ppe"):
+def review_frame(image, detections, *, cutoff=0.25, capability="ppe", poses=None):
     """Return IDs into the supplied frame's detections, never a persistent identity."""
     if capability not in {"people_only", "ppe"}:
         raise ValueError("Unsupported capability")
@@ -179,12 +181,22 @@ def review_frame(image, detections, *, cutoff=0.25, capability="ppe"):
     )
     if capability == "people_only":
         return frame
+    matches = {}
+    if poses is not None:
+        matches = pose.match_poses(people, poses, image.size)
+        frame.update(policy_version=pose.POLICY["version"], pose_matches=matches)
     reviews = {i: dict(person_detection_id=i) for i in people}
     counts = {item: dict.fromkeys(STATES, 0) for item in ITEMS}
     flagged = set()
     unassigned = set(retained) - set(people)
     for item, labels in ITEMS.items():
         regions = {i: body_region(box, item) for i, box in people.items()}
+        refined = set()
+        for i, j in matches.items():
+            region = pose.pose_region(people[i], item, poses[j]["points"])
+            if region is not None:
+                regions[i] = region
+                refined.add(i)
         evidence = {i: d for i, d in retained.items() if d.label in labels}
         owned, disputed, weak = assign(regions, evidence)
         for pid, region in regions.items():
@@ -196,6 +208,13 @@ def review_frame(image, detections, *, cutoff=0.25, capability="ppe"):
                 [evidence[i].box for i in ids],
                 (box for i, box in people.items() if i != pid),
             )
+            if pid in refined:
+                # A shifted region cannot restore a truncated or undersized source.
+                left, top, right, bottom = body_region(people[pid], item)
+                if min(left, top, image.width - right, image.height - bottom) <= POLICY["edge_px"]:
+                    condition, signal = "insufficient", "crop"
+                elif min(right - left, bottom - top) < POLICY["min_side_px"]:
+                    condition, signal = "insufficient", "scale"
             state, reason = assess(
                 condition,
                 cues,
@@ -216,6 +235,8 @@ def review_frame(image, detections, *, cutoff=0.25, capability="ppe"):
                 evidence_ids=ids if decisive else [],
                 withheld_ids=[] if decisive else sorted(ids + disputed[pid] + weak[pid]),
             )
+            if poses is not None:
+                reviews[pid][item]["region_source"] = "pose" if pid in refined else "geometry"
             counts[item][state] += 1
             if state == "potentially_missing":
                 flagged.add(pid)

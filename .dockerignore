@@ -47,3 +47,8 @@
 !scripts/association_report.py
 !scripts/association_report.html
 !tests/test_association.py
+!safetyvision/pose.py
+!scripts/pose_benchmark.py
+!scripts/pose_report.py
+!scripts/pose_report.html
+!tests/test_pose.py

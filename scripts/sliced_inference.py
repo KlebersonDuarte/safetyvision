@@ -35,7 +35,7 @@ def serialize(predictions):
     ]
 
 
-def run(root, weights, mode, *, tuned=False, limits=None):
+def run(root, weights, mode, *, tuned=False, limits=None, review=None):
     import resource
 
     import cv2
@@ -116,7 +116,8 @@ def run(root, weights, mode, *, tuned=False, limits=None):
         if mode == "roi":
             return refine(crop_model, rgb, select(boxes, limits), limits)
         if mode == "whole":
-            return select(boxes, limits)
+            accepted = select(boxes, limits)
+            return review(rgb, accepted) if review else accepted
         return select(serialize(model.latest), limits, boxes, max(rgb.shape[:2]))
 
     record = dict(
