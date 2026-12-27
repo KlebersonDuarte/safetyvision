@@ -15,6 +15,7 @@ ITEMS = {
 }
 STATES = ("detected", "potentially_missing", "not_detected", "inconclusive")
 LABELS = {"person", *[label for pair in ITEMS.values() for label in pair]}
+GUARDED_VERSION = "ownership-v2"
 POLICY = {
     "version": "body-regions-v1",
     "helmet": (0.0, 0.32),
@@ -90,7 +91,7 @@ def eligible(box, region):
     return left <= (x + r) / 2 < right and top <= (y + b) / 2 < bottom
 
 
-def assign(regions, evidence):
+def assign(regions, evidence, *, guarded=False):
     """Withhold near ties and keep weakly supported positions separate."""
     owned, disputed, weak = defaultdict(list), defaultdict(list), defaultdict(list)
     for eid, cue in evidence.items():
@@ -109,7 +110,12 @@ def assign(regions, evidence):
             for _, pid in candidates:
                 weak[pid].append(eid)
             continue
-        close = [pid for value, pid in candidates if score - value <= POLICY["ambiguity_margin"]]
+        close = [
+            pid
+            for value, pid in candidates
+            if score - value <= POLICY["ambiguity_margin"]
+            or (guarded and value >= POLICY["coverage"])
+        ]
         if len(close) > 1:
             for pid in close:
                 disputed[pid].append(eid)
@@ -118,7 +124,46 @@ def assign(regions, evidence):
     return owned, disputed, weak
 
 
-def visibility(image, region, boxes, others):
+def reconcile(fixed, refined):
+    """Only a unique owner shared by both region models can keep a cue."""
+    owned, disputed, weak = defaultdict(list), defaultdict(list), defaultdict(list)
+    votes = defaultdict(list)
+    for accepted, contested, uncertain in (fixed, refined):
+        for source, kind in ((accepted, "owned"), (contested, "disputed"), (uncertain, "weak")):
+            for pid, ids in source.items():
+                for eid in ids:
+                    votes[eid].append((pid, kind))
+    for eid, choices in votes.items():
+        people = {pid for pid, _ in choices}
+        if len(people) > 1:
+            for pid in people:
+                disputed[pid].append(eid)
+        else:
+            pid = people.pop()
+            target = owned if choices == [(pid, "owned")] * 2 else weak
+            target[pid].append(eid)
+    return owned, disputed, weak
+
+
+def combined_coverage(region, others):
+    """Sweep clipped rectangles in x and merge y intervals to avoid counting pixels twice."""
+    left, top, right, bottom = region
+    clips = [
+        (max(x, left), max(y, top), min(r, right), min(b, bottom))
+        for x, y, r, b in others
+        if x < right and r > left and y < bottom and b > top
+    ]
+    edges = sorted({edge for x, _, r, _ in clips for edge in (x, r)})
+    area = 0.0
+    for start, end in zip(edges, edges[1:], strict=False):
+        cursor = top
+        for y, b in sorted((y, b) for x, y, r, b in clips if x <= start < r):
+            area += (end - start) * max(0, b - max(cursor, y))
+            cursor = max(cursor, b)
+    return area / ((right - left) * (bottom - top))
+
+
+def visibility(image, region, boxes, others, *, guarded=False):
     """Conservative image-quality screens. Crowding is only a proxy for occlusion."""
     w, h = image.size
     edge = POLICY["edge_px"]
@@ -126,7 +171,10 @@ def visibility(image, region, boxes, others):
         return "insufficient", "crop"
     if any(min(r - x, b - y) < POLICY["min_side_px"] for x, y, r, b in [region, *boxes]):
         return "insufficient", "scale"
-    if any(coverage(region, other) >= POLICY["crowding"] for other in others):
+    if guarded:
+        if combined_coverage(region, others) >= POLICY["crowding"]:
+            return "unknown", "crowding"
+    elif any(coverage(region, other) >= POLICY["crowding"] for other in others):
         return "unknown", "crowding"
     if not boxes:
         return "unknown", "no_cue"
@@ -165,7 +213,7 @@ def retain(size, detections, cutoff):
     return result
 
 
-def review_frame(image, detections, *, cutoff=0.25, capability="ppe", poses=None):
+def review_frame(image, detections, *, cutoff=0.25, capability="ppe", poses=None, guarded=False):
     """Return IDs into the supplied frame's detections, never a persistent identity."""
     if capability not in {"people_only", "ppe"}:
         raise ValueError("Unsupported capability")
@@ -185,12 +233,15 @@ def review_frame(image, detections, *, cutoff=0.25, capability="ppe", poses=None
     if poses is not None:
         matches = pose.match_poses(people, poses, image.size)
         frame.update(policy_version=pose.POLICY["version"], pose_matches=matches)
+    if guarded:
+        frame["policy_version"] = GUARDED_VERSION + ("+pose" if poses is not None else "")
     reviews = {i: dict(person_detection_id=i) for i in people}
     counts = {item: dict.fromkeys(STATES, 0) for item in ITEMS}
     flagged = set()
     unassigned = set(retained) - set(people)
     for item, labels in ITEMS.items():
-        regions = {i: body_region(box, item) for i, box in people.items()}
+        fixed = {i: body_region(box, item) for i, box in people.items()}
+        regions = fixed.copy()
         refined = set()
         for i, j in matches.items():
             region = pose.pose_region(people[i], item, poses[j]["points"])
@@ -198,29 +249,46 @@ def review_frame(image, detections, *, cutoff=0.25, capability="ppe", poses=None
                 regions[i] = region
                 refined.add(i)
         evidence = {i: d for i, d in retained.items() if d.label in labels}
-        owned, disputed, weak = assign(regions, evidence)
+        assignment = assign(regions, evidence, guarded=guarded)
+        if guarded and refined:
+            assignment = reconcile(assign(fixed, evidence, guarded=True), assignment)
+        owned, disputed, weak = assignment
         for pid, region in regions.items():
             ids = owned[pid]
             cues = {evidence[i].label for i in ids}
+            boxes = [evidence[i].box for i in ids]
+            separate = (
+                guarded
+                and len(cues) == 1
+                and any(coverage(a, b) == 0 for j, a in enumerate(boxes) for b in boxes[j + 1 :])
+            )
+            others = [box for i, box in people.items() if i != pid]
             condition, signal = visibility(
                 image,
                 region,
-                [evidence[i].box for i in ids],
-                (box for i, box in people.items() if i != pid),
+                boxes,
+                others,
+                guarded=guarded,
             )
             if pid in refined:
                 # A shifted region cannot restore a truncated or undersized source.
-                left, top, right, bottom = body_region(people[pid], item)
+                left, top, right, bottom = fixed[pid]
                 if min(left, top, image.width - right, image.height - bottom) <= POLICY["edge_px"]:
                     condition, signal = "insufficient", "crop"
                 elif min(right - left, bottom - top) < POLICY["min_side_px"]:
                     condition, signal = "insufficient", "scale"
+                elif (
+                    guarded
+                    and condition == "sufficient"
+                    and combined_coverage(fixed[pid], others) >= POLICY["crowding"]
+                ):
+                    condition, signal = "unknown", "crowding"
             state, reason = assess(
                 condition,
                 cues,
                 item=item,
                 cropped=signal == "crop",
-                disputed=bool(disputed[pid]),
+                disputed=bool(disputed[pid]) or separate,
                 uncertain_position=bool(weak[pid]),
             )
             decisive = state in ("detected", "potentially_missing")

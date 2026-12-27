@@ -2,7 +2,44 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from safetyvision.association import ITEMS, Detection, review_frame
+from safetyvision.association import ITEMS, Detection, combined_coverage, review_frame
+
+
+def test_union_clips_both_axes_and_counts_intersections_once():
+    target = (0, 0, 10, 10)
+    left = (-2, -4, 4, 6)
+    right = (2, 4, 12, 12)
+    assert combined_coverage(target, [left, left, right, (10, 0, 12, 4)]) == pytest.approx(0.68)
+    assert combined_coverage(target, []) == 0
+
+
+def test_two_partial_blockers_and_no_double_counting():
+    items = [person(120), head(120, "no_helmet"), person(45), person(195)]
+    assert review_frame(scene(), items)["counts"]["flagged_people"] == 1
+    frame = review_frame(scene(), items, guarded=True)
+    check = frame["reviews"][0]["helmet"]
+    assert (check["state"], check["signal"]) == ("inconclusive", "crowding")
+    assert frame["counts"]["flagged_people"] == 0
+    assert frame["unassigned_ids"] == [1]
+    items[3] = items[2]
+    assert review_frame(scene(), items, guarded=True)["counts"]["flagged_people"] == 1
+
+
+def test_competing_candidate_outside_tie_margin():
+    items = [person(), person(83), Detection("helmet", 0.99, (70, 30, 120, 70)), torso()]
+    assert review_frame(scene(), items)["reviews"][0]["helmet"]["state"] == "detected"
+    frame = review_frame(scene(), items, guarded=True)
+    for review in frame["reviews"]:
+        assert review["helmet"]["reason_code"] == "ambiguous_owner"
+        assert review["helmet"]["withheld_ids"] == [2]
+    assert frame["reviews"][0]["high_visibility_clothing"]["evidence_ids"] == [3]
+
+
+def test_separate_same_class_cues_are_not_confirmation():
+    items = [person(), head(), Detection("helmet", 0.95, (96, 20, 118, 60))]
+    result = review_frame(scene(), items, guarded=True)
+    assert result["reviews"][0]["helmet"]["reason_code"] == "ambiguous_owner"
+    assert result["unassigned_ids"] == [1, 2]
 
 
 def scene():

@@ -63,6 +63,9 @@ def test_invalid_pose_fails_closed(change):
 def test_bent_head_and_cue_not_manufactured():
     image = Image.fromarray(np.random.default_rng(11).integers(0, 256, SIZE, dtype=np.uint8))
     det = [Detection("person", 0.9, BOX), Detection("helmet", 0.8, (80, 145, 120, 185))]
+    guarded = review_frame(image, det, poses=[skeleton()], guarded=True)
+    assert guarded["reviews"][0]["helmet"]["reason_code"] == "uncertain_position"
+    assert guarded["unassigned_ids"] == [1]
     prior = deepcopy(det)
     fixed = review_frame(image, det)
     refined = review_frame(image, det, poses=[skeleton()])
