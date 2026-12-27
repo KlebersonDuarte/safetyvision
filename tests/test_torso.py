@@ -83,3 +83,18 @@ def test_duplicate_owners_and_preservation():
         merge([PERSON], REGIONS, [], LIMITS)
     with pytest.raises(ValueError):
         merge([PERSON], REGIONS, [[[-1, 0, 100, 120, 0.9, 4]]], LIMITS)
+
+
+def test_roi_replay_is_bound_to_original_boxes_and_crop():
+    from scripts.torso_report import verify_pair
+    from scripts.torso_roi import POLICY
+
+    cue = [4, 0.7, 107, 120, 146, 156]
+    record = dict(limits=LIMITS, roi=POLICY, replay={"1": [PERSON, cue]})
+    args = ({"1": [PERSON]}, {1: REGIONS})
+    _, windows = verify_pair("roi", record, *args)
+    assert windows == {"1/1": (45, 70, 160)}
+    for altered in [[cue], [PERSON, cue, cue], [PERSON, [4, 0.7, 1, 2, 3, 4]]]:
+        record["replay"]["1"] = altered
+        with pytest.raises(ValueError):
+            verify_pair("roi", record, *args)
