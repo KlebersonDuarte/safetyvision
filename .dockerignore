@@ -27,3 +27,7 @@
 !scripts/sliced_metrics.py
 !scripts/sliced_report.py
 !tests/test_sliced.py
+!scripts/fine_tune.py
+!tests/test_fine_tune.py
+!scripts/tuning_report.py
+!scripts/tuning_report.html
