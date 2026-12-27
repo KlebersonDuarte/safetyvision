@@ -30,6 +30,8 @@ The [ownership study](docs/ownership.md) tests competing links, cumulative overl
 
 The [instance segmentation experiment](docs/segmentation.md) compares both geometry policies with person masks. Inspect cue coverage, paired decisions, synchronized latency and peak GPU memory in the offline report.
 
+The [selective segmentation study](docs/selective.md) tests when to request masks, flags possible external obstructions and measures the precision and cost of retained links.
+
 ## Local checks
 
 Use Python 3.13 and Node.js 24. From the repository root in PowerShell, create an isolated environment and run the same lightweight checks as CI. If the Windows launcher does not list Python 3.13, replace the first line with `& "$env:LOCALAPPDATA\Programs\Python\Python313\python.exe" -m venv .venv` for a per-user installation. Skip that line when reusing an existing environment.

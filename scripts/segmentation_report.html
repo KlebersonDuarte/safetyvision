@@ -4,16 +4,16 @@
 <style>__STYLE__</style>
 <main>
 <header><small>SAFETYVISION &nbsp; / &nbsp; GPU VALIDATION</small>
-<h1>Can a silhouette separate overlapping workers?</h1>
+<h1 id="title">Can a silhouette separate overlapping workers?</h1>
 YOLO26s at 960 · Same PPE detections · Three association policies · Human review only</header>
 <section class="flex">
 <article><h2>Link quality</h2><a href="links.png"><img src="links.png" alt="Ownership and missed alerts"></a></article>
 <article><h2>GPU cost</h2><a href="runtime.png"><img src="runtime.png" alt="Latency, throughput and memory"></a></article>
 </section>
 <section><h2>Agreement with review</h2>
-<div style="overflow:auto"><table><thead><tr><th>Reference</th><th>Original</th><th>Guarded</th><th>Masks</th></tr></thead>
+<div style="overflow:auto"><table><thead><tr><th>Reference</th><th>Original</th><th id="middle">Guarded</th><th id="last">Masks</th></tr></thead>
 <tbody id="scores"></tbody></table></div>
-<p id="coverage"></p><p id="overlap"></p>
+<p id="coverage"></p><p id="overlap"></p><p id="precision"></p>
 <p>The six scenes were selected for inspection. Missed people stay in the denominator.
 A missing mask retains geometry. Mask support alone cannot establish compliance.</p></section>
 <section id="viewer"><h2>Inspect a link</h2>
@@ -24,25 +24,39 @@ A missing mask retains geometry. Mask support alone cannot establish compliance.
 <label><input type="checkbox" id="zoom" checked> Zoom</label><label hidden><input type="checkbox" id="skeleton"> Landmarks</label>
 <label><input type="checkbox" id="mask" checked> Mask</label></nav>
 <p id="description"></p><div class="flex" id="panels"></div>
-<p>Mint = matched person mask · White = detector box · Cyan dashes = reviewed person in disputes · Orange = linked · Violet = withheld.
+<p id="route"></p><p>Mint = matched person mask · White = detector box · Cyan dashes = reviewed person in disputes · Orange = linked · Violet = withheld.
 The first percentage is detector confidence. The second measures how much of the cue box falls inside this mask.</p>
 </section>
 <footer>Ultralytics Construction-PPE · CC BY 4.0 · Local validation overlays</footer>
 </main>
 <script>
 const data=__DATA__, s=data.summary, el=id=>document.getElementById(id), pretty=v=>v.replaceAll('_',' ');
+const routed=!!s.routing_policy;
+const policies=routed?['geometry','segment','selective']:['geometry','guarded','segment'];
+if(routed){
+ el('title').textContent='When does a frame need segmentation?';
+ el('middle').textContent='Full masks';
+ el('last').textContent='Selective';
+ el('group').add(new Option('Possible obstructions','obstructions'),0);
+ el('group').querySelector('[value="changes"]').textContent='All withheld links';
+ el('precision').textContent='Aligned / assigned among matched cues · '+policies.map(k=>{
+  const v=s[k].all,n=v.aligned+v.wrong_owner;
+  return n?v.aligned+' / '+n+' ('+(100*v.aligned/n).toFixed(1)+'%)':'No assignments';
+ }).join('  ·  ')+'. Unmatched recipients count against precision.';
+}
 for(const [key,name] of [['original','Initial reading'],['all','After joint review'],['focus','Reviewed items only']]){
  const row=el('scores').insertRow();
  row.insertCell().textContent=name;
- for(const mode of ['geometry','guarded','segment']){
+ for(const mode of policies){
   const v=s[mode][key];
   row.insertCell().textContent=v.agreements+' / '+v.assessments;
  }
 }
 const coverage=s.coverage;
-const subset=['geometry','guarded','segment'].map(key=>s[key].overlap);
-el('overlap').textContent='Overlapping people only · '+subset[0].matched_cues+' matched cues. Aligned links in column order: '+subset.map(v=>v.aligned||0).join(' / ')+'. Links to another matched person: '+subset.map(v=>v.other_person).join(' / ')+'.';
+const subset=policies.map(key=>s[key].overlap);
+el('overlap').textContent='Overlapping people only · '+subset[0].matched_cues+' matched cues. Aligned links in column order · '+subset.map(v=>v.aligned||0).join(' / ')+'. Links to another matched person · '+subset.map(v=>v.other_person).join(' / ')+'.';
 el('coverage').textContent=coverage.paired+' of '+coverage.people+' people matched a mask. The mask check changed '+(coverage.state_changes||0)+' states across the full validation set.';
-const modes=()=>[['geometry','Original'],['segment','Masks']];
+if(routed)el('coverage').textContent=coverage.routed+' of '+Object.keys(data.frames).length+' frames used masks. '+coverage.state_changes+' states changed, including '+coverage.vetoes+' alerts withheld for possible obstruction.';
+const modes=()=>[['geometry','Original'],routed?['selective','Selective']:['segment','Masks']];
 __VIEWER__
 </script></html>
