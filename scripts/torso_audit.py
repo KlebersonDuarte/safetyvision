@@ -8,6 +8,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw
 
+from safetyvision.association import assess as assess
 from scripts.error_review import read_frames
 from scripts.pilot import checked
 from scripts.pilot_charts import NAVY, text
@@ -20,27 +21,6 @@ REASONS = {
     "insufficient": {"scale", "blur", "occlusion", "crop"},
     "unknown": {"garment", "position", "owner"},
 }
-
-
-def assess(visibility, cues, *, cropped=False, disputed=False, uncertain_position=False):
-    """Exercise BR08-BR11 for one torso with independently reviewed evidence."""
-    if visibility not in REASONS or not cues <= {"vest", "no_vest"}:
-        raise ValueError("Invalid torso evidence")
-    if disputed:
-        return "inconclusive", "ambiguous_owner"
-    if len(cues) > 1:
-        return "inconclusive", "conflicting_evidence"
-    if cropped:
-        return "inconclusive", "region_cropped"
-    if uncertain_position:
-        return "inconclusive", "uncertain_position"
-    if visibility == "insufficient" or (visibility == "unknown" and cues):
-        return "inconclusive", "low_visibility"
-    if "vest" in cues:
-        return "detected", "worn_in_region"
-    if "no_vest" in cues:
-        return "potentially_missing", "visible_uncovered_torso"
-    return "not_detected", "no_qualifying_evidence"
 
 
 def references(frames):

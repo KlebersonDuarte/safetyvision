@@ -17,6 +17,7 @@ COPY requirements/ requirements/
 RUN python -m pip install --only-binary=:all: -r requirements/local.txt && python -m pip check
 
 COPY pyproject.toml .
+COPY safetyvision/ safetyvision/
 COPY scripts/ scripts/
 COPY tests/ tests/
 USER 10001:10001

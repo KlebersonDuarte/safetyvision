@@ -42,3 +42,8 @@
 !scripts/torso_report.py
 !scripts/torso_report.html
 !tests/test_torso.py
+!safetyvision/
+!safetyvision/association.py
+!scripts/association_report.py
+!scripts/association_report.html
+!tests/test_association.py

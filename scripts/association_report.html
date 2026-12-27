@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SafetyVision | Person and PPE review</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f1f5f6;color:#123044;font:16px/1.5 system-ui}
+main{max-width:1220px;margin:auto;padding:22px}header{background:#102f43;color:white;border-radius:16px;padding:22px 26px}
+h1,h2,p{margin:0 0 9px}h1{font-size:clamp(23px,3vw,34px)}small{color:#7ce8cb;letter-spacing:2px;font-weight:bold}
+section{margin:16px 0;background:white;border-radius:16px;padding:20px;border:1px solid #dbe7e8}
+nav,.grid{display:flex;gap:12px;flex-wrap:wrap}nav{align-items:center;margin:12px 0}
+button,select{background:white;color:#13344a;border:1px solid #8aa6af;border-radius:7px;padding:9px;font:inherit;max-width:100%}
+button{background:#14645d;color:white;cursor:pointer}article{flex:1 1 290px;min-width:0}
+svg,img{width:100%;display:block}svg{height:300px;background:#112d40;border-radius:8px}
+h3{font-size:18px;margin:6px 0}article p{font-size:15px}strong{color:#00695e}
+#stats{flex:1 1 300px}#graph{flex:1.7 1 460px}a{color:#1364a1}footer{padding-bottom:12px}
+@media(max-width:650px){main{padding:10px}section{padding:12px}svg{height:240px}}
+</style>
+<main>
+<header><small>SAFETYVISION &nbsp; / &nbsp; VALIDATION</small><h1>Who does the evidence belong to?</h1>
+<p>YOLO26s · Full 960 vs person-guided crops · Confidence ≥ 25% · Frame-local review only</p></header>
+<section class="grid"><div id="graph"><a href="states.png"><img src="states.png" alt="Assessment counts by item and method"></a></div>
+<div id="stats"><h2>Review coverage</h2><p id="people"></p><h3>Separate visual controls</h3><p id="metrics"></p>
+<p id="risk"></p><p>Exploratory labels by Codex. The five disputed scenes are excluded from these controls. A match is not proof of compliance.</p></div></section>
+<section id="viewer"><h2>Inspect the evidence</h2>
+<nav><select aria-label="Review set" id="cohort"><option value="focus">Five disputed scenes</option>
+<option value="controls">Visual controls</option></select><select aria-label="Person and item" id="entry"></select>
+<button id="prev">Previous</button><button id="next">Next</button><label><input type="checkbox" id="zoom" checked>Zoom to person</label></nav>
+<p>White outlines the person. The dashed outline estimates the relevant region. Cyan marks the original label, green a worn item, orange possible absence and violet withheld evidence.</p>
+<div class="grid" id="panels"></div>
+<p id="note"></p></section>
+<footer>Ultralytics Construction-PPE · CC BY 4.0 · Local overlays · Original labels preserved · No cross-frame identity</footer>
+</main>
+<script>
+const data=__DATA__, el=id=>document.getElementById(id);
+const full=data.summary.whole, stats=full.people;
+el('risk').textContent='Full-frame decisions on inconclusive references · '+full.controls.decisive_on_uncertain+
+ ' of '+full.controls.uncertain_references+'. Inspect these cases before relying on the visibility screen.';
+el('people').textContent=stats.retained+' person detections across 204 images. '+stats.matched+
+ ' matched a reference, '+stats.extra+' were unmatched and '+stats.missed+' reference people were missed. Counts include repeated appearances.';
+el('metrics').textContent=['whole','roi'].map(m=>{
+ const s=data.summary[m].controls;
+ return (m==='whole'?'Full':'Full + ROI')+' agreed on '+s.agreements+'/'+s.assessments+' assessments, with '+
+ s.abstentions+' inconclusive and '+s.missed_person_items+' unavailable due to missed people.';
+}).join(' ');
+const ns='http://www.w3.org/2000/svg', labels=['person','helmet','vest','no_helmet','no_vest'];
+const pretty=s=>s.replaceAll('_',' ');
+function svgNode(type,attrs){
+ const node=document.createElementNS(ns,type);
+ for (const [k,v] of Object.entries(attrs))node.setAttribute(k,v);
+ return node;
+}
+function outline(svg,box,color,dash=false){
+ const [x,y,r,b]=box;
+ svg.append(svgNode('rect',{x,y,width:r-x,height:b-y,fill:'none',stroke:color,
+ 'stroke-width':2.3,'stroke-dasharray':dash?'6 4':'none','vector-effect':'non-scaling-stroke'}));
+}
+function original(frame,id){
+ const [,x,y,w,h]=frame.refs[id];
+ return [(x-w/2)*frame.width,(y-h/2)*frame.height,(x+w/2)*frame.width,(y+h/2)*frame.height];
+}
+function show(){
+ const group=el('cohort').value, e=data.cohorts[group][el('entry').selectedIndex];
+ const frame=data.frames[e.row], ref=original(frame,e.person);
+ const [x,y,r,b]=ref,side=Math.max(r-x,b-y,60)*1.28;
+ const view=el('zoom').checked?[(r+x-side)/2,(b+y-side)/2,side,side]:[0,0,frame.width,frame.height];
+ el('panels').replaceChildren();
+ for (const m of ['reference','whole','roi']){
+  const article=document.createElement('article'), h=document.createElement('h3'), detail=document.createElement('p');
+  const svg=svgNode('svg',{viewBox:view.join(' ')});
+  svg.append(svgNode('image',{width:frame.width,height:frame.height,href:frame.image}));
+  if(m==='reference'){
+   h.textContent='Reference person '+e.person;
+   outline(svg,ref,'white');
+   if(e.cue!==null)outline(svg,original(frame,e.cue),'#17e8fb');
+   detail.textContent='Original box · '+(e.cue===null?'none':labels[frame.refs[e.cue][0]])+
+    '. Provisional review · '+pretty(e.expected)+'. Visibility · '+e.visibility+'.';
+  }else{
+   const record=frame[m],result=e.results[m],id=result.predicted_person;
+   h.textContent=(m==='whole'?'Full':'Full + ROI')+' · '+pretty(result.actual);
+   if(id!==null){
+    const a=record.reviews.find(r=>r.person_detection_id===id)[e.item];
+    outline(svg,record.boxes[id].slice(2),'white');
+    outline(svg,a.region,'#e6dfff',true);
+    const boxes=[...a.evidence_ids,...a.withheld_ids].map(i=>{
+     const [label,score,...box]=record.boxes[i];
+     outline(svg,box,a.withheld_ids.includes(i)?'#cd96ff':a.state==='potentially_missing'?'#ff912d':'#36edaa');
+     return labels[label]+' '+(100*score).toFixed(1)+'%';
+    });
+    detail.textContent='P'+id+' · '+pretty(a.reason_code)+' · '+pretty(a.signal)+' · '+(boxes.join(' / ')||'no linked cue');
+   }else detail.textContent='No person matched at IoU ≥ 0.50. No equipment assessment.';
+  }
+  article.append(h,svg,detail);el('panels').append(article);
+ }
+ el('note').textContent='No decision about a worker. Inconclusive and not detected never trigger a flag.';
+}
+function populate(){
+ el('entry').replaceChildren();
+ data.cohorts[el('cohort').value].forEach((e,i)=>el('entry').add(new Option(
+  'Row '+e.row+' / '+e.person+' · '+(e.item==='helmet'?'Helmet':'Clothing'),i)));
+ show();
+}
+el('entry').onchange=el('zoom').onchange=show;el('cohort').onchange=populate;
+for(const [key,step] of [['prev',-1],['next',1]])el(key).onclick=()=>{
+ const menu=el('entry');menu.selectedIndex=(menu.selectedIndex+step+menu.length)%menu.length;show();
+};
+populate();
+</script></html>
