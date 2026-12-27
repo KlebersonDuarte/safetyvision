@@ -52,3 +52,8 @@
 !scripts/pose_report.py
 !scripts/pose_report.html
 !tests/test_pose.py
+!scripts/region_viewer.js
+!scripts/region_viewer.css
+!scripts/ownership_report.py
+!scripts/ownership_report.html
+!tests/test_ownership.py

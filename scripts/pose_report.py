@@ -98,24 +98,7 @@ def chart(folder, coverage, total):
     page.save(folder / "coverage.png")
 
 
-def build(root, prior, review, folder):
-    checked(prior / "quality.json", CAPTURE_SHA)
-    quality, original = load(root, prior)
-    base = predictions(quality, original, None, mode="fixed")
-    frames = dataset(root, quality, base)
-    refs = {row["row_id"]: labels for row, labels, *_ in frames}
-    cohorts = {
-        k: ledger((folder if k == "challenge" else review) / f"{k}.csv", refs)
-        for k in ("controls", "focus", "challenge")
-    }
-    validate_cohorts(cohorts, {r["row_id"]: r["group"] for r, *_ in frames})
-    records = {}
-    times = {}
-    for mode in MODES:
-        times[mode] = timings(folder, mode, quality, expected_sha=SMALL_SHA, floor=0.05)
-        records[mode] = json.loads((folder / f"{mode}.json").read_bytes())
-        check_capture(records[mode], mode, base)
-    coverage = Counter()
+def replay(root, folder, frames, base, records, *, guarded=False):
     output = {}
     for row, labels, preds, _ in frames:
         idx = row["row_id"]
@@ -137,8 +120,38 @@ def build(root, prior, review, folder):
                 if json.loads(json.dumps(result)) != saved["frame"]:
                     raise ValueError(f"Review replay failed for {idx}")
                 frame[mode] = dict(**result, links=links, mode=mode)
-        guided = frame["pose"]
+                if guarded:
+                    key = "guarded_" + mode
+                    candidate = association.review_frame(
+                        image, detections, poses=saved["poses"], guarded=True
+                    )
+                    frame[key] = dict(**candidate, links=links, mode=key)
         frame["poses"] = records["pose"]["replay"][str(idx)]["poses"]
+        output[idx] = frame
+    return output
+
+
+def build(root, prior, review, folder):
+    checked(prior / "quality.json", CAPTURE_SHA)
+    quality, original = load(root, prior)
+    base = predictions(quality, original, None, mode="fixed")
+    frames = dataset(root, quality, base)
+    refs = {row["row_id"]: labels for row, labels, *_ in frames}
+    cohorts = {
+        k: ledger((folder if k == "challenge" else review) / f"{k}.csv", refs)
+        for k in ("controls", "focus", "challenge")
+    }
+    validate_cohorts(cohorts, {r["row_id"]: r["group"] for r, *_ in frames})
+    records = {}
+    times = {}
+    for mode in MODES:
+        times[mode] = timings(folder, mode, quality, expected_sha=SMALL_SHA, floor=0.05)
+        records[mode] = json.loads((folder / f"{mode}.json").read_bytes())
+        check_capture(records[mode], mode, base)
+    coverage = Counter()
+    output = replay(root, folder, frames, base, records)
+    for frame in output.values():
+        guided = frame["pose"]
         coverage.update(
             matched=len(guided["pose_matches"]),
             people=guided["people_count"],
@@ -147,7 +160,6 @@ def build(root, prior, review, folder):
         for person in guided["reviews"]:
             for item in association.ITEMS:
                 coverage[item] += int(person[item]["region_source"] == "pose")
-        output[idx] = frame
     changes = changed_cases(output, folder / "changes.csv")
     summary = dict(
         runtime=times,
@@ -176,13 +188,21 @@ def build(root, prior, review, folder):
         "PPE + association",
         [("Geometry", times["geometry"], BLUE), ("Pose", times["pose"], TEAL)],
     )
-    template = Path(__file__).with_suffix(".html").read_text(encoding="utf-8-sig")
+    write_viewer(Path(__file__), folder, summary, cohorts, output)
+    print(coverage, len(changes), times)
+
+
+def write_viewer(source, folder, summary, cohorts, output):
+    template = source.with_suffix(".html").read_text(encoding="utf-8-sig")
+    for token, filename in (("__VIEWER__", "region_viewer.js"), ("__STYLE__", "region_viewer.css")):
+        template = template.replace(
+            token, source.with_name(filename).read_text(encoding="utf-8-sig")
+        )
     (folder / "summary.json").write_text(json.dumps(summary, allow_nan=False))
     data = json.dumps(dict(summary=summary, cohorts=cohorts, frames=output), allow_nan=False)
     (folder / "index.html").write_text(
         template.replace("__DATA__", data.replace("<", "\\u003c")), encoding="utf-8"
     )
-    print(coverage, len(changes), times)
 
 
 if __name__ == "__main__":

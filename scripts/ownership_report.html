@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SafetyVision | Ownership review</title>
+<style>__STYLE__</style>
+<main>
+<header><small>SAFETYVISION &nbsp; / &nbsp; VALIDATION REPLAY</small>
+<h1>Who owns the equipment?</h1>
+YOLO26s at 960 · Fixed detections · One provisional reading per person and item</header>
+<section><h2>Link quality and decision coverage</h2>
+<a href="ownership.png"><img src="ownership.png" alt="Cue links and decisions by policy"></a>
+<p id="loss"></p></section>
+<section><h2>Agreement with visual review</h2>
+<div style="overflow:auto"><table><thead><tr><th>Scene groups</th><th>Original</th><th>Guarded</th><th>Pose</th><th>Guarded pose</th></tr></thead>
+<tbody id="scores"></tbody></table></div>
+<p>Missed people remain in the denominator. Codex reviewed each crop before scoring. Duplicate handling was refined on this sample. Independent human review is still needed.</p>
+<p id="change"></p></section>
+<section id="viewer"><h2>Trace a decision</h2>
+<nav><select id="group" aria-label="Review set">
+<option value="disputes">Link disputes</option><option value="uncertain">Decisive on uncertain</option>
+<option value="changes_geometry">Changed geometry states</option><option value="changes_pose">Changed pose states</option>
+<option value="new">New groups</option><option value="familiar">Familiar groups</option></select>
+<select id="case" aria-label="Review case"></select><button id="prev">Previous</button><button id="next">Next</button>
+<label><input type="checkbox" id="zoom" checked> Zoom</label><label><input type="checkbox" id="skeleton" checked> Landmarks</label></nav>
+<p id="description"></p><div class="flex" id="panels"></div>
+<p>White = person · Dashed = candidate region · Mint = landmarks · Orange = linked cue · Violet = withheld cue. Dashed cyan = reviewed person in link disputes. A withheld cue cannot establish absence.</p>
+</section>
+<footer>Ultralytics Construction-PPE · CC BY 4.0 · Local validation overlays · Human review only</footer>
+</main>
+<script>
+const data=__DATA__, s=data.summary, el=id=>document.getElementById(id), pretty=v=>v.replaceAll('_',' ');
+const variants=['geometry','guarded_geometry','pose','guarded_pose'];
+for (const [key,name] of [['new','New'],['familiar','Familiar'],['all','Combined']]){
+ const row=el('scores').insertRow();
+ row.insertCell().textContent=name;
+ for(const mode of variants){
+  const v=s[mode][key];
+  row.insertCell().textContent=v.agreements+' / '+v.assessments;
+ }
+}
+const a=s.geometry.all,b=s.guarded_geometry.all;
+el('loss').textContent='Possible absences matching review went from '+(a.expected_absences-a.missed_absences)+' to '+(b.expected_absences-b.missed_absences)+' of '+a.expected_absences+'. Alerts on unclear regions remained at '+b.flags_on_uncertain+'. Human review only.';
+el('change').textContent='Across '+s.images+' images and '+(s.people*2)+' states, guards changed '+data.cohorts.changes_geometry.length+' geometry and '+data.cohorts.changes_pose.length+' pose decisions. The change lists include unreviewed people.';
+const modes=key=>key==='changes_pose'?[['pose','Pose'],['guarded_pose','Guarded pose']]:[['geometry','Original'],['guarded_geometry','Guarded']];
+__VIEWER__
+</script></html>

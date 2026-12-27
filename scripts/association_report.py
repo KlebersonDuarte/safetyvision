@@ -26,7 +26,7 @@ ROI_SHA = "eecef48657aa5f215a6df470c1cc39b143dad138112f3f7ceafe01729925d6ad"
 MODES = ("whole", "roi")
 
 
-def ledger(path, references):
+def ledger(path, references, *, allow_unlinked=False):
     records = []
     keys = set()
     owners = set()
@@ -57,7 +57,7 @@ def ledger(path, references):
                 ):
                     raise ValueError("Invalid reference ownership")
                 owners.add((idx, cue))
-            elif state in {"detected", "potentially_missing"}:
+            elif state in {"detected", "potentially_missing"} and not allow_unlinked:
                 raise ValueError("Missing reference evidence")
             records.append(
                 dict(
