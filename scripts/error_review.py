@@ -70,13 +70,14 @@ def neighbor(target, candidates):
     return [index, round(score, 6)] if score > 0 else None
 
 
-def analyze(frames, cutoff):
+def analyze(frames, cutoff, *, limits=None):
     matrix = [[0] * (BACKGROUND + 1) for _ in range(BACKGROUND + 1)]
     size = defaultdict(Counter)
     family = defaultdict(Counter)
     events = []
     for row, refs, boxes, confidence in frames:
-        kept = [i for i, s in enumerate(confidence) if s >= cutoff]
+        thresholds = limits[row["row_id"]] if limits is not None else [cutoff] * len(NAMES)
+        kept = [i for i, s in enumerate(confidence) if s >= thresholds[boxes[i].category]]
         preds = [boxes[i] for i in kept]
         group = "source" if row["file"].startswith("source-") else "numbered"
         for r, p, score in match(refs, preds):
@@ -121,11 +122,11 @@ def read_frames(root, record, *, expected_sha=PILOT_SHA):
     return frames
 
 
-def plot_matrix(matrix, path):
+def plot_matrix(matrix, path, model="YOLO26n", label="Confidence >= 0.25"):
     image, draw = canvas(
         770,
-        "YOLO26n   /   Validation confusion matrix",
-        "Rows = reference   |   Columns = prediction   |   Confidence >= 0.25   |   IoU >= 0.50",
+        f"{model}   /   Validation confusion matrix",
+        f"Rows = reference   |   Columns = prediction   |   {label}   |   IoU >= 0.50",
     )
     labels = ["Person", "Helmet", "Vest", "No helmet", "No vest", "Missed"]
     for i, name in enumerate(labels):
@@ -207,6 +208,13 @@ def build(root, folder):
     frames = read_frames(root, record)
     review = analyze(frames, CUTOFF)
     review["sweep"] = {str(t): analyze(frames, t)["counts"] for t in (0.1, 0.25, 0.5, 0.75)}
+    plot_matrix(review["matrix"], folder / "matrix.png")
+    plot_diagnostics(review, folder)
+    render(root, folder, review, frames)
+    print(review["matrix"], review["sweep"], review["size"], review["family"], sep="\n")
+
+
+def render(root, folder, review, frames, *, limits=None):
     review["names"] = [*NAMES, "background"]
     review["cutoff"] = CUTOFF
     review["frames"] = {}
@@ -219,14 +227,12 @@ def build(root, folder):
             height=row["height"],
             refs=[coords(b) for b in refs],
             preds=[[*coords(b), s] for b, s in zip(preds, confidence, strict=True)],
+            limits=limits[row["row_id"]] if limits is not None else [CUTOFF] * len(NAMES),
         )
-    plot_matrix(review["matrix"], folder / "matrix.png")
-    plot_diagnostics(review, folder)
     data = json.dumps(review, allow_nan=False)
     (folder / "review.json").write_text(data)
     template = Path(__file__).with_suffix(".html").read_text(encoding="utf-8-sig")
     (folder / "index.html").write_text(template.replace("__REVIEW_DATA__", data), encoding="utf-8")
-    print(review["matrix"], review["sweep"], review["size"], review["family"], sep="\n")
 
 
 if __name__ == "__main__":

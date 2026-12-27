@@ -3,8 +3,9 @@ import json
 import pytest
 
 from scripts.resolution_benchmark import ROUNDS, WARMUP
+from scripts.selection import conflict, supplement
 from scripts.sliced_inference import BATCH, FULL, MERGE, OVERLAP, TILE
-from scripts.sliced_report import at_seam, conflict, supplement, timings, validate_windows
+from scripts.sliced_report import at_seam, timings, validate_windows
 from scripts.validation_predictions import PILOT_SHA
 from scripts.verify_ppe import MANIFEST_SHA
 

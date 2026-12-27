@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>SafetyVision · Threshold review</title>
+<style>
+*{box-sizing:border-box}body{background:#edf3f3;color:#112f44;font:16px/1.5 system-ui;max-width:1300px;margin:auto;padding:18px}
+header,section{border-radius:16px;background:white;padding:20px;margin-bottom:16px}
+header{background:#112f44;color:white}small{color:#96e2d7;font-weight:700;letter-spacing:2px}
+h1,h2,p{margin:3px 0 9px}h2{font-size:22px}a{color:#006b60;font-weight:650}
+nav,article{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+nav a{background:#dff3ef;border-radius:9px;padding:12px;text-decoration:none}
+nav a:hover,nav a:focus-visible{outline:2px solid teal}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;white-space:nowrap}
+th,td{text-align:right;padding:10px;border-bottom:1px solid #dfe9eb}
+th:first-child,td:first-child{text-align:left}th{background:#eef5f6}
+div{overflow:auto;margin:10px 0 16px}img{width:100%;min-width:0}
+aside{background:#fff2d6;border-left:5px solid #c87228;padding:12px}
+@media(max-width:820px){nav,article{grid-template-columns:1fr}body,section{padding:10px}h1{font-size:25px}}
+</style>
+<header><small>SAFETYVISION &nbsp; / &nbsp; VALIDATION</small>
+<h1>When does a detection count?</h1>
+<p>YOLO26s · 960 px · 204 images · 2,213 labeled regions · IoU ≥ 0.50</p></header>
+<section><h2>1 &nbsp; Inspect the errors</h2>
+<p>Choose a view, then click a matrix cell to inspect its cases. The earlier batched review uses different input preparation. Compare the three single-image views with each other.</p>
+<nav>
+<a href="batch/index.html">Earlier batched review · 25% →</a>
+<a href="fixed/index.html">Full image · 25% →</a>
+<a href="held/index.html">Full image · Grouped thresholds →</a>
+<a href="held_tiles/index.html">Selective SAHI · Grouped thresholds →</a>
+</nav>
+<div id="walkthrough"><h3>Follow one region through three decisions</h3>
+<p>Row 55 · Torso label 27. Inspect the same region with a
+<a data-case="fixed">25% match</a>, a
+<a data-case="miss">miss after calibration</a> and a
+<a data-case="recovered">match recovered by a tile</a>.</p>
+<p>Other examples include a <a data-case="swap">class swap</a>,
+<a data-case="overlap">poor localization</a> and an
+<a data-case="extra">extra detection near the IoU cutoff</a>.</p></div>
+</section>
+<section><h2>2 &nbsp; Compare decisions on the same scenes</h2>
+<p>Each group was scored with thresholds learned from the other four folds. A class substitution counts as both a false positive and a miss.</p>
+<div><table><thead><tr><th>Method</th><th>Correct</th><th>False positives</th><th>Missed</th><th>Precision</th><th>Recall</th><th>Small / 509</th></tr></thead><tbody id="methods"></tbody></table></div>
+<aside>All results are developmental. A missed box is insufficient evidence of missing equipment. Review each case manually.</aside></section>
+<section><h2>3 &nbsp; Check the limits by class</h2>
+<p>F1 balances precision and recall. F0.5 favors precision on absence labels. The refit column uses all validation scenes and is a candidate for future evaluation. The fold columns show variability.</p>
+<div><table><thead><tr><th>Class</th><th>Objective</th><th>Fold 1</th><th>Fold 2</th><th>Fold 3</th><th>Fold 4</th><th>Fold 5</th><th>Refit</th></tr></thead><tbody id="limits"></tbody></table></div>
+<label>Explore errors for <select id="class" aria-label="Class"></select></label>
+<div><table><thead><tr><th>Method</th><th>Correct</th><th>False positives</th><th>Missed</th><th>Precision</th><th>Recall</th><th>Small hits</th></tr></thead><tbody id="details"></tbody></table></div>
+<article><img src="precision.png" alt="Precision by class"><img src="recall.png" alt="Recall by class"></article></section>
+<section><h2>4 &nbsp; Measure the cost of the refit policy</h2>
+<p>Selective SAHI processes all tiles, keeping only new small boxes. Timing includes JPEG decoding and postprocessing. Camera and network costs are excluded.</p>
+<img src="runtime.png" alt="Latency, throughput and peak tensor allocation"></section>
+<script>
+const data=__SUMMARY__;
+const el=id=>document.getElementById(id);
+for(const link of document.querySelectorAll('[data-case]')){
+ const url=data.examples[link.dataset.case];
+ if(url)link.href=url;
+ else el('walkthrough').hidden=true;
+}
+const methods={fixed:'Full · 25%',fixed_tiles:'Selective · 25%',held:'Full · Grouped',held_tiles:'Selective · Grouped'};
+const percent=x=>x===null?'—':(100*x).toFixed(1)+'%';
+function row(target,values){
+ const tr=el(target).insertRow();
+ values.forEach(v=>tr.insertCell().textContent=v);
+}
+function populate(name){
+ const target=name?'details':'methods';
+ el(target).replaceChildren();
+ for(const [key,label] of Object.entries(methods)){
+   const m=data.results[key],r=name?m.classes[name]:m;
+   const small=name?m.small[name+'_matched']+' / '+m.small[name]:m.small.matched;
+   row(target,[label,r.tp,r.fp,r.fn,percent(r.precision),percent(r.recall),small]);
+ }
+}
+for(const [name,value] of Object.entries(data.limits)){
+ el('class').add(new Option(name,name));
+ row('limits',[name,name.startsWith('no_')?'F0.5':'F1',...data.folds.map(f=>percent(f.limits[name])),percent(value)]);
+}
+el('class').value='no_vest';
+el('class').onchange=()=>populate(el('class').value);
+populate();populate('no_vest');
+</script></html>

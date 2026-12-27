@@ -32,3 +32,8 @@
 !scripts/tuning_report.py
 !scripts/tuning_report.html
 !scripts/tuned_validation.py
+!scripts/selection.py
+!scripts/calibration.py
+!scripts/calibration_report.py
+!scripts/calibration_report.html
+!tests/test_calibration.py

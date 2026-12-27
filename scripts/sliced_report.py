@@ -11,46 +11,26 @@ from scripts.pilot_charts import BLUE, TEAL, bars, canvas, text
 from scripts.prepare_ppe import NAMES
 from scripts.resolution_benchmark import ROUNDS, WARMUP, summarize
 from scripts.resolution_report import MIB, paired_cases
+from scripts.selection import supplement
 from scripts.sliced_inference import BATCH, FULL, MERGE, OVERLAP, TILE
 from scripts.validation_predictions import PILOT_SHA
 from scripts.verify_ppe import MANIFEST_SHA
 
 
-def validate(record, mode):
+def validate(record, mode, *, expected_sha=PILOT_SHA, floor=None):
     expected = dict(
         mode=mode,
-        weights=PILOT_SHA,
+        weights=expected_sha,
         manifest=MANIFEST_SHA,
         tile=TILE,
         full=FULL,
         batch=BATCH,
         overlap=OVERLAP,
         merge=MERGE,
-        confidence=0.001 if mode == "quality" else CUTOFF,
+        confidence=floor if floor is not None else (0.001 if mode == "quality" else CUTOFF),
     )
     if any(record.get(k) != value for k, value in expected.items()):
         raise ValueError("Different SAHI configuration")
-
-
-def conflict(a, b):
-    """Do two predictions describe the same person, head or torso region?"""
-    if (0, 1, 2, 1, 2)[a[0]] != (0, 1, 2, 1, 2)[b[0]]:
-        return False
-    _, _, x1, y1, x2, y2 = a
-    _, _, u1, v1, u2, v2 = b
-    intersection = max(0, min(x2, u2) - max(x1, u1)) * max(0, min(y2, v2) - max(y1, v1))
-    return intersection >= 0.5 * min((x2 - x1) * (y2 - y1), (u2 - u1) * (v2 - v1))
-
-
-def supplement(whole, sliced, long_side):
-    result = list(whole)
-    for box in sorted(sliced, key=lambda b: -b[1]):
-        _, _, x1, y1, x2, y2 = box
-        if min(x2 - x1, y2 - y1) * 640 / long_side < 8 and not any(
-            conflict(box, other) for other in result
-        ):
-            result.append(box)
-    return result
 
 
 def at_seam(box, windows, width, height):
@@ -129,9 +109,9 @@ def evaluate(root, record, method, rows):
     return report, frames, pairings
 
 
-def timings(folder, method, quality):
+def timings(folder, method, quality, *, expected_sha=PILOT_SHA, floor=None):
     record = json.loads((folder / f"{method}.json").read_text())
-    validate(record, method)
+    validate(record, method, expected_sha=expected_sha, floor=floor)
     if any(quality[k] != record[k] for k in ("sahi", "gpu", "cuda", "torch", "ultralytics")):
         raise ValueError("Inconsistent runtime")
     samples = record["samples_ms"]

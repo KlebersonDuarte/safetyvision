@@ -30,6 +30,7 @@ footer{padding:16px 0;color:#506576}
 </style>
 <header><h1>SafetyVision &nbsp; / &nbsp; Error review</h1><span>YOLO26n &nbsp; · &nbsp; Validation &nbsp; · &nbsp; Confidence ≥ 25% &nbsp; · &nbsp; IoU ≥ 0.50</span></header>
 <main>
+<a href="../index.html" id="back" hidden>← Calibration summary</a>
 <nav>
 <select aria-label="Case filter" id="filter"><option value="all">All cases</option><option value="extra">Extra detection</option><option value="miss">Missed reference</option><option value="wrong">Wrong class</option><option value="hit">Correct</option></select>
 <button id="prev">← Previous</button><button id="next">Next →</button>
@@ -53,12 +54,16 @@ const names = data.names;
 const kind = (a,b) => a===b?'hit':a===5?'extra':b===5?'miss':'wrong';
 const titles = {hit:'Correct match',wrong:'Wrong class',miss:'False negative',extra:'False positive'};
 const events = data.events;
+if(data.setting){
+  document.querySelector('header span').textContent='YOLO26s · '+data.setting+' · IoU ≥ 0.50';
+  el('back').hidden=false;
+}
 let list = events.map((_,i)=>i), cursor = 0;
 const pct = x => (100*x).toFixed(1)+'%';
 function panel(frame,title,boxes,active,stroke,view){
   const {width:w,height:h}=frame;
   const rects = boxes.map(([c,x,y,bw,bh,score],i)=>{
-    if (i!==active && (score<data.cutoff || !el('context').checked)) return '';
+    if (i!==active && (score<frame.limits[c] || !el('context').checked)) return '';
     return '<rect x="'+((x-bw/2)*w)+'" y="'+((y-bh/2)*h)+'" width="'+bw*w+'" height="'+bh*h+
       '" fill="none" stroke="'+stroke+'" vector-effect="non-scaling-stroke" stroke-width="'+(i===active?3:1.5)+
       '" opacity="'+(i===active?1:0.55)+'"><title>'+names[c]+'</title></rect>';
@@ -85,7 +90,7 @@ function show(){
   const pLabel = candidate ? names[candidate[0]]+'   '+pct(candidate[5]) : 'No match';
   el('grid').innerHTML=panel(frame,'Original',[],null,'',view)+
     panel(frame,'Reference   ·   '+rLabel,frame.refs,r??alt,'#20eaff',view)+
-    panel(frame,(pred?'Pilot':near?'Candidate':'Pilot')+'   ·   '+pLabel,frame.preds,p??alt,'#ffac19',view);
+    panel(frame,(!pred&&near?'Candidate':data.setting?'YOLO26s':'Pilot')+'   ·   '+pLabel,frame.preds,p??alt,'#ffac19',view);
   el('result').textContent={
     hit:'One correct detection. The class agrees and the boxes overlap enough.',
     wrong:'One false positive for '+names[b]+' and one false negative for '+names[a]+'. The boxes overlap but the classes disagree.',
@@ -94,13 +99,18 @@ function show(){
   }[type];
   const size=640*Math.min(w*bw,h*bh)/Math.max(w,h);
   if(near) {
-    const below = !pred && candidate[5]<data.cutoff;
+    const below = !pred && candidate[5]<frame.limits[candidate[0]];
     if (below) el('result').textContent+=' Below the confidence cutoff.';
     if (near[1]<0.5) el('result').textContent+=' Insufficient overlap.';
     else if (!below) el('result').textContent+=' A competing box already matched.';
   }
   el('details').textContent=(near?'Nearest same-class IoU '+near[1].toFixed(3):overlap===null?'No matched IoU':'IoU '+overlap.toFixed(3))+
     '   ·   '+(ref?'Reference':'Prediction')+' short side at 640 px ≈ '+size.toFixed(1)+' px   ·   '+(el('context').checked?'All accepted boxes':'Selected case only');
+  if(data.setting){
+    const cls=pred?b:a;
+    el('details').textContent+=' · '+names[cls]+' ≥ '+pct(frame.limits[cls]);
+    if(data.offsets && p!==null && p>=data.offsets[id])el('result').textContent+=' Added by selective SAHI.';
+  }
   history.replaceState(null,'','#'+i);
 }
 function select(test){
