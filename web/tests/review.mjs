@@ -57,6 +57,7 @@ try {
   const errors = []
   page.on("pageerror", (error) => errors.push(error.message))
   let requests = 0
+  let cancelled = false
   const origin = new URL(server.resolvedUrls.local[0]).origin
   await page.route("**/*", (route) => {
     const req = route.request()
@@ -75,6 +76,30 @@ try {
       })
     if (url.pathname === "/api/v1/session")
       return route.fulfill({ json: { token: crypto.randomUUID() } })
+    if (url.pathname.startsWith("/api/v1/videos")) {
+      const upload = url.pathname === "/api/v1/videos"
+      if (req.method() !== "GET") assert.ok(req.headers()["x-request-token"])
+      if (upload) {
+        const data = req.postDataBuffer()
+        assert.ok(data.includes('filename="video.mp4"'))
+        assert.ok(!data.includes("private.mp4"))
+      }
+      if (req.method() === "DELETE") return route.fulfill({ status: 204 })
+      if (url.pathname.endsWith("/cancel")) cancelled = true
+      return route.fulfill({
+        status: upload ? 202 : 200,
+        json: {
+          state: cancelled ? "cancelled" : "running",
+          config,
+          job_id: "test",
+          processed_frames: 3,
+          expected_frames: 12,
+          last_presentation_us: 200000,
+          duration_us: 1200000,
+          processing_fps: 10,
+        },
+      })
+    }
     if (url.pathname === "/api/v1/detect") {
       const data = req.postDataBuffer()
       assert.ok(req.headers()["x-request-token"])
@@ -124,8 +149,28 @@ try {
   await page.getByRole("alert").waitFor()
   assert.equal(await page.locator("canvas").count(), 0)
   assert.equal(requests, 4)
+  await button("Videos").click()
+  await input.setInputFiles({ name: "bad.mp4", mimeType: "video/mp4", buffer: Buffer.from("bad") })
+  await page.getByRole("alert").waitFor()
+  assert.equal(await button("Analyze video").count(), 0)
+  // Exercise transport and cancellation here. Codec checks use genuine MP4s in the API suite.
+  await input.setInputFiles({
+    name: "private.mp4",
+    mimeType: "video/mp4",
+    buffer: Buffer.from("0000ftypisom"),
+  })
+  await button("Analyze video").click()
+  await page.getByText("Analyzing frames").waitFor()
+  assert.ok(await button("Images").isDisabled())
+  await button("Cancel analysis").click()
+  await page.getByText("Analysis cancelled").waitFor()
+  assert.equal(await button("Export MP4").count(), 0)
+  await button("Clear video").click()
+  await page.getByText("Waiting for a video").waitFor()
+  await button("Images").click()
+  await button("Upload image").waitFor()
   assert.deepEqual(errors, [])
-  console.log("Image review browser checks passed")
+  console.log("Image and video review browser checks passed")
 } finally {
   await browser?.close()
   await server.close()
