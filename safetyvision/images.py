@@ -18,7 +18,7 @@ class Problem(Exception):
         self.status, self.code, self.message = status, code, message
 
 
-class ImageForm(MultiPartParser):
+class MediaForm(MultiPartParser):
     spool_max_size = MAX_BYTES + OVERHEAD
     complete = False
 
@@ -45,34 +45,36 @@ class ImageForm(MultiPartParser):
         super().on_header_value(data, start, end)
 
 
-async def upload(request):
+async def read_form(request, limit):
     if request.headers.get("content-type", "").split(";")[0].lower() != "multipart/form-data":
-        raise Problem(415, "unsupported_format", "Send a multipart image upload.")
-    too_large = Problem(413, "byte_limit", "Limit the image to 10 MiB and form overhead to 16 KiB.")
+        raise Problem(415, "unsupported_format", "Send a multipart upload.")
+    too_large = Problem(
+        413, "byte_limit", f"Limit the file to {limit // 1024**2} MiB and form overhead to 16 KiB."
+    )
     invalid = Problem(400, "malformed_request", "Send one file and unique, supported form fields.")
     size = 0
     length = request.headers.get("content-length")
     if length and (len(length) > 12 or not length.isdecimal()):
         raise invalid
-    if length and int(length) > MAX_BYTES + OVERHEAD:
+    if length and int(length) > limit + OVERHEAD:
         raise too_large
 
     async def bounded():
         nonlocal size
         async for part in request.stream():
             size += len(part)
-            if size > MAX_BYTES + OVERHEAD:
+            if size > limit + OVERHEAD:
                 raise too_large
             yield part
 
-    parser = ImageForm(
+    parser = MediaForm(
         request.headers, bounded(), max_files=1, max_fields=len(FIELDS), max_part_size=128
     )
     try:
         form = await parser.parse()
     except MultiPartException as error:
         if "Too many files" in str(error):
-            raise Problem(400, "multiple_files", "Upload one image at a time.") from None
+            raise Problem(400, "multiple_files", "Upload one file at a time.") from None
         raise invalid from None
     except (ValueError, KeyError, IndexError):
         raise invalid from None
@@ -84,11 +86,20 @@ async def upload(request):
             or set(form) - FIELDS - {"file"}
         ):
             raise invalid
-        if file.size > MAX_BYTES or size - file.size > OVERHEAD:
+        if file.size > limit or size - file.size > OVERHEAD:
             raise too_large
-        return await file.read(), file.content_type, {k: v for k, v in form.items() if k != "file"}
-    finally:
+        return file, {k: v for k, v in form.items() if k != "file"}
+    except BaseException:
         await form.close()
+        raise
+
+
+async def upload(request):
+    file, options = await read_form(request, MAX_BYTES)
+    try:
+        return await file.read(), file.content_type, options
+    finally:
+        await file.close()
 
 
 def decode(data, mime):
