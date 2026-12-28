@@ -157,6 +157,10 @@ class Engine:
         )
 
     def predict(self, image, config):
+        return self.predict_many([image], [config])[0]
+
+    def predict_many(self, images, configs):
+        config = configs[0]
         key, device = config["model_id"], config["device"]
         baseline = CATALOG[key][2] == "person_only"
         try:
@@ -171,21 +175,24 @@ class Engine:
                 ):
                     raise ValueError("Unexpected model")
                 self.model = model
-            result = self.model.predict(
-                np.asarray(image)[:, :, ::-1].copy(),
+            results = self.model.predict(
+                [np.asarray(image)[:, :, ::-1].copy() for image in images],
                 imgsz=SIZE,
                 conf=0.0,
                 classes=[0] if baseline else None,
                 device="cuda:0" if device == "cuda" else "cpu",
                 save=False,
                 verbose=False,
-            )[0]
+            )
             if self.model.predictor.device.type != device:
                 raise ValueError("Unexpected provider")
             detections = [
-                association.Detection(LABELS[int(c)], score, (x, y, r, b))
-                for x, y, r, b, score, c in result.boxes.data.cpu().tolist()
-                if score >= config["confidence_min"]
+                [
+                    association.Detection(LABELS[int(c)], score, (x, y, r, b))
+                    for x, y, r, b, score, c in result.boxes.data.cpu().tolist()
+                    if score >= applied["confidence_min"]
+                ]
+                for result, applied in zip(results, configs, strict=True)
             ]
             self.loaded = (key, device)
             self.failed = None
@@ -233,7 +240,24 @@ def analyze(engine, data, mime, options):
 def review(engine, image, model, config, uid, start, index=0, timestamp=0, tracker=None):
     prepared = time.perf_counter()
     detections = engine.predict(image, config)
-    inferred = time.perf_counter()
+    return assessment(
+        image,
+        detections,
+        model,
+        config,
+        uid,
+        start,
+        prepared,
+        time.perf_counter(),
+        index,
+        timestamp,
+        tracker,
+    )
+
+
+def assessment(
+    image, detections, model, config, uid, start, prepared, inferred, index, timestamp, tracker=None
+):
     result = association.review_frame(
         image,
         detections,
@@ -244,7 +268,7 @@ def review(engine, image, model, config, uid, start, index=0, timestamp=0, track
         run_id=uid,
         frame_index=index,
         presentation_us=timestamp,
-        config_revision=1,
+        config_revision=config["revision"],
         width_px=image.width,
         height_px=image.height,
         capability=model["capability"],

@@ -17,6 +17,7 @@ from safetyvision.contracts import ProblemBody, Readiness, Result
 from safetyvision.images import Problem, upload
 from safetyvision.inference import CATALOG, Engine, analyze
 from safetyvision.jobs import Videos
+from safetyvision.live import Live, Profile, measured_profile
 
 PREFIX = "/api/v1"
 COOKIE = "sv_session"
@@ -74,12 +75,13 @@ def failure(problem):
             message=problem.message,
             retryable=problem.status in (409, 500, 503),
             request_id=secrets.token_hex(12),
+            **({"revision": problem.revision} if hasattr(problem, "revision") else {}),
         ),
         status_code=problem.status,
     )
 
 
-def create_app(engine=None, web=Path("web/dist")):
+def create_app(engine=None, web=Path("web/dist"), live_profile=None):
     engine = engine or Engine()
     reservation = Lock()
     videos = Videos(engine, reservation)
@@ -91,15 +93,26 @@ def create_app(engine=None, web=Path("web/dist")):
     @asynccontextmanager
     async def lifespan(app):
         await run_in_threadpool(engine.start)
+        status = await run_in_threadpool(engine.ready, False)
+        live.configure(live_profile or measured_profile(status))
+        dispatcher = asyncio.create_task(live.serve())
         sweeper = asyncio.create_task(videos.sweep())
         try:
             yield
         finally:
+            live.closed = True
+            for feed in list(live.feeds.values()):
+                live.stop(feed)
+            if not live.feeds:
+                dispatcher.cancel()
+            with suppress(asyncio.CancelledError):
+                await dispatcher
             sweeper.cancel()
             with suppress(asyncio.CancelledError):
                 await sweeper
             await run_in_threadpool(videos.shutdown)
 
+    live = Live(engine, reservation, Profile())
     app = FastAPI(
         title="SafetyVision",
         version="1.0",
@@ -171,6 +184,7 @@ def create_app(engine=None, web=Path("web/dist")):
         if COOKIE in request.cookies:
             verify(request)
             videos.clear(request.cookies[COOKIE])
+            live.clear(request.cookies[COOKIE])
         response.delete_cookie(COOKIE, path=PREFIX)
 
     @app.get("/docs", include_in_schema=False)
@@ -183,6 +197,7 @@ def create_app(engine=None, web=Path("web/dist")):
         status = await run_in_threadpool(engine.ready, reservation.locked())
         if videos.busy:
             status["busy_mode"] = "video"
+        live.describe(status)
         if not status["ready"]:
             response.status_code = 503
         return status
@@ -220,6 +235,7 @@ def create_app(engine=None, web=Path("web/dist")):
             reservation.release()
 
     app.include_router(videos.router(COOKIE, verify), prefix=PREFIX)
+    app.include_router(live.router(COOKIE, verify), prefix=PREFIX)
     if web.is_dir():
         app.mount("/", StaticFiles(directory=web, html=True), name="dashboard")
     return app
