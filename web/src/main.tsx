@@ -14,6 +14,7 @@ import {
   Settings2,
   Image as ImageIcon,
   Video,
+  Camera,
 } from "lucide-react"
 import {
   detect,
@@ -29,6 +30,7 @@ import { Metrics, ReviewPanel, List } from "./ReviewPanel"
 import { Viewer, type Source } from "./Viewer"
 import { VideoReview } from "./VideoReview"
 import "./style.css"
+import { LiveReview } from "./LiveReview"
 
 function SettingsDialog({
   ready,
@@ -119,9 +121,13 @@ function SettingsDialog({
 }
 
 function Dashboard() {
-  const [video, setVideo] = useState(location.hash === "#video")
+  const [section, setSection] = useState(
+    location.hash === "#live" ? "live" : location.hash === "#video" ? "video" : "image",
+  )
+  const video = section === "video"
+  const live = section === "live"
   const [videoBusy, setVideoBusy] = useState(false)
-  const mode = useRef(video)
+  const mode = useRef(section)
   const [ready, setReady] = useState<Ready>()
   const [config, setConfig] = useState<Settings>()
   const [source, setSource] = useState<Source>()
@@ -205,14 +211,14 @@ function Dashboard() {
         return
       }
       setError("")
-      if (!job.current && !mode.current) await choose(undefined, info.defaults)
+      if (!job.current && mode.current === "image") await choose(undefined, info.defaults)
     } catch {
       setError("Could not connect to the local API. Check the service and retry.")
     }
   }
   useEffect(() => {
     void connect()
-    if (mode.current) document.title = "Video analysis · SafetyVision"
+    document.title = sectionTitle(mode.current)
     return () => job.current?.abort()
   }, [])
   function apply(next: Settings) {
@@ -221,13 +227,19 @@ function Dashboard() {
     if (!video && source && runs.length > 0) void analyze(source, next)
   }
 
-  function changeMode(next: boolean) {
-    if (next === video || videoBusy || busy) return
+  function sectionTitle(name: string) {
+    return (
+      (name === "live" ? "Live cameras" : name === "video" ? "Video analysis" : "Image analysis") +
+      " · SafetyVision"
+    )
+  }
+  function changeMode(next: string) {
+    if (next === section || videoBusy || busy) return
     reset()
     mode.current = next
-    setVideo(next)
-    history.replaceState(null, "", next ? "#video" : "#image")
-    document.title = (next ? "Video" : "Image") + " analysis · SafetyVision"
+    setSection(next)
+    history.replaceState(null, "", "#" + next)
+    document.title = sectionTitle(next)
   }
 
   return (
@@ -235,7 +247,7 @@ function Dashboard() {
       className="app"
       onDragOver={(e) => {
         e.preventDefault()
-        if (!video) dragging(true)
+        if (section === "image") dragging(true)
       }}
       onDragLeave={(e) => {
         if (!e.relatedTarget) dragging(false)
@@ -243,7 +255,7 @@ function Dashboard() {
       onDrop={(e) => {
         e.preventDefault()
         dragging(false)
-        if (video) return
+        if (section !== "image") return
         if (e.dataTransfer.files.length === 1) void choose(e.dataTransfer.files[0])
         else setError("Drop a single JPEG or PNG file.")
       }}
@@ -255,13 +267,21 @@ function Dashboard() {
             SafetyVision
           </div>
           <nav className="switch modes" aria-label="Analysis mode">
-            <button aria-pressed={!video} disabled={videoBusy} onClick={() => changeMode(false)}>
+            <button
+              aria-pressed={section === "image"}
+              disabled={videoBusy}
+              onClick={() => changeMode("image")}
+            >
               <ImageIcon />
               Images
             </button>
-            <button aria-pressed={video} disabled={busy} onClick={() => changeMode(true)}>
+            <button aria-pressed={video} disabled={busy} onClick={() => changeMode("video")}>
               <Video />
               Videos
+            </button>
+            <button aria-pressed={live} disabled={busy || videoBusy} onClick={() => changeMode("live")}>
+              <Camera />
+              Live
             </button>
           </nav>
           <div className="toplinks">
@@ -276,7 +296,15 @@ function Dashboard() {
         </div>
       </header>
       <main className="wrap">
-        {video ? (
+        {live ? (
+          <LiveReview
+            config={config}
+            ready={ready}
+            settings={() => openSettings(true)}
+            error={error}
+            reconnect={connect}
+          />
+        ) : video ? (
           <VideoReview
             config={config}
             online={!!ready?.ready}

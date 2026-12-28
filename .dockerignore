@@ -82,3 +82,6 @@
 !safetyvision/jobs.py
 !safetyvision/video.py
 !tests/test_video_api.py
+!safetyvision/live.py
+!scripts/live_benchmark.py
+!tests/test_live.py

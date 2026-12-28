@@ -58,6 +58,7 @@ try {
   page.on("pageerror", (error) => errors.push(error.message))
   let requests = 0
   let cancelled = false
+  let liveCalls = 0
   const origin = new URL(server.resolvedUrls.local[0]).origin
   await page.route("**/*", (route) => {
     const req = route.request()
@@ -70,12 +71,33 @@ try {
       return route.fulfill({
         json: {
           ready: true,
+          max_live_sources: 1,
+          limits: { live_target_fps: 5 },
           defaults: config,
           models: [{ model_id: config.model_id, available: true, devices: ["cpu"] }],
         },
       })
     if (url.pathname === "/api/v1/session")
       return route.fulfill({ json: { token: crypto.randomUUID() } })
+    if (url.pathname === "/api/v1/live")
+      return route.fulfill({ status: 201, json: { live_id: "example" } })
+    if (url.pathname === "/api/v1/live/example") return route.fulfill({ status: 204 })
+    if (url.pathname === "/api/v1/live/example/frames") {
+      assert.equal(req.headers()["content-type"], "image/jpeg")
+      assert.ok(req.headers()["x-request-token"])
+      const sequence = Number(url.searchParams.get("sequence"))
+      const capture_us = Number(url.searchParams.get("capture_us"))
+      liveCalls++
+      return route.fulfill({
+        json: {
+          live_id: "example",
+          sequence,
+          capture_us,
+          config: { ...config, revision: 1 },
+          frame: { ...fixture(false).frame, frame_index: sequence },
+        },
+      })
+    }
     if (url.pathname.startsWith("/api/v1/videos")) {
       const upload = url.pathname === "/api/v1/videos"
       if (req.method() !== "GET") assert.ok(req.headers()["x-request-token"])
@@ -169,8 +191,41 @@ try {
   await page.getByText("Waiting for a video").waitFor()
   await button("Images").click()
   await button("Upload image").waitFor()
+  await button("Live").click()
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "mediaDevices", {
+      value: {
+        getUserMedia: async () => {
+          throw new DOMException("Denied", "NotAllowedError")
+        },
+      },
+    })
+  })
+  assert.equal(liveCalls, 0)
+  await button("Start camera").click()
+  await page.getByText("Camera permission denied").waitFor()
+  await button("Remove").click()
+  await page.evaluate(() => {
+    const video = document.createElement("canvas")
+    const stream = video.captureStream(5)
+    navigator.mediaDevices.getUserMedia = async () => stream
+    navigator.mediaDevices.enumerateDevices = async () => []
+    window.syntheticTrack = stream.getVideoTracks()[0]
+  })
+  await button("Start camera").click()
+  await page.waitForFunction(() => !!window.syntheticTrack.onended)
+  await page.evaluate(() => window.syntheticTrack.dispatchEvent(new Event("ended")))
+  await page.getByText("Camera disconnected").waitFor()
+  assert.equal(await page.evaluate(() => window.syntheticTrack.readyState), "ended")
+  await button("Remove").click()
+  await button("Add simulation").click()
+  await page.getByText(/People · 1/).waitFor()
+  assert.ok(await button("Add simulation").isDisabled())
+  assert.ok(liveCalls >= 1)
+  await button("Stop all").click()
+  await page.getByText("No cameras running").waitFor()
   assert.deepEqual(errors, [])
-  console.log("Image and video review browser checks passed")
+  console.log("Image, video and live review browser checks passed")
 } finally {
   await browser?.close()
   await server.close()

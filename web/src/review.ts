@@ -1,6 +1,9 @@
 export type Settings = { model_id: string; runtime: string; device: string; confidence_min: number }
 export type Ready = {
   ready: boolean
+  max_live_sources: number
+  available_live_slots: number
+  limits: { live_target_fps: number; live_batch: number }
   gpu: string | null
   defaults: Settings
   models: { model_id: string; devices: string[]; available: boolean; reason: string | null }[]
