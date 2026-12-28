@@ -70,3 +70,7 @@
 !scripts/video_experiment.py
 !scripts/video_report.py
 !tests/test_video.py
+!safetyvision/duplicates.py
+!scripts/track_capture.py
+!scripts/track_compare.py
+!tests/test_tracking.py

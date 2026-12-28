@@ -29,4 +29,9 @@ USER root
 RUN python -m pip install --only-binary=:all: sahi==0.18.0 shapely==2.2.0 && python -m pip check
 USER 10001:10001
 
+FROM runtime AS tracking
+USER root
+RUN python -m pip install --only-binary=:all: lap==0.5.14 trackeval==1.3.0 && python -m pip check
+USER 10001:10001
+
 FROM runtime AS default
