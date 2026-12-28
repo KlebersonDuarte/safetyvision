@@ -10,7 +10,9 @@ Keep private media, datasets, model weights, credentials and experiment outputs 
 
 The [image review guide](docs/image-review.md) starts the local FastAPI service and React dashboard. Upload a JPEG or PNG, inspect evidence per person, compare two runs and export an annotated still. The browser and Swagger UI use the same local image endpoint.
 
-The [MP4 review guide](docs/video-review.md) covers upload, progress, cancellation, temporary tracks, frame inspection and verified silent export. The video workflow belongs to the local dashboard. Live camera review remains a future milestone.
+The [MP4 review guide](docs/video-review.md) covers upload, progress, cancellation, temporary tracks, frame inspection and verified silent export.
+
+The [live camera guide](docs/live.md) covers independent local cameras, synthetic feeds and the 1/2/4/8 source GPU comparison. The dashboard requests camera permission only on explicit start. No live recording or audio.
 
 The project includes an environment check, a [reproducible Construction-PPE audit](docs/dataset.md), an [annotation and augmentation exercise](docs/annotation.md) and a [local GPU baseline and pilot](docs/pilot.md). The lightweight checks use synthetic fixtures and require no weights, dataset or camera.
 

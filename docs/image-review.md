@@ -11,14 +11,14 @@ Run these PowerShell commands. Remove unavailable model paths from the mount lis
 ```powershell
 npm.cmd --prefix web ci --ignore-scripts --no-audit --no-fund
 npm.cmd --prefix web run build
-docker build --target runtime -t safetyvision:video .
+docker build --target runtime -t safetyvision:live .
 $ErrorActionPreference="Stop"
 $mounts=@()
 foreach($file in @("weights/yolo26n.pt","runs/tuning-02/pair/yolo26s/fit/weights/best.pt","runs/tuning-02/pair/yolo26n/fit/weights/best.pt","web/dist")){
  $src=(Resolve-Path $file).Path
  $mounts+=@("--mount","type=bind,source=$src,target=/app/$file,readonly")
 }
-docker run --rm --detach --name safetyvision-review --gpus all --read-only --tmpfs /tmp:rw,nosuid,nodev,size=768m --cap-drop ALL --security-opt no-new-privileges -p 127.0.0.1:8765:8765 @mounts safetyvision:video python -m uvicorn safetyvision.api:app --host 0.0.0.0 --port 8765 --no-access-log --no-proxy-headers
+docker run --rm --detach --name safetyvision-review --gpus all --read-only --tmpfs /tmp:rw,nosuid,nodev,size=768m --cap-drop ALL --security-opt no-new-privileges -p 127.0.0.1:8765:8765 @mounts safetyvision:live python -m uvicorn safetyvision.api:app --host 0.0.0.0 --port 8765 --no-access-log --no-proxy-headers
 ```
 
 Wait for startup, then open [Image analysis](http://127.0.0.1:8765/). Only the synthetic app sample runs automatically. Select **Upload image** or drop one file. Check the preview and click **Analyze image**. The initial request for a model or device includes loading time.
@@ -57,4 +57,4 @@ Detection errors include `code`, `message`, `retryable` and an opaque `request_i
 
 Run the [local checks](../README.md#local-checks). Browser checks use Chrome with intercepted API responses and the built app. The Python suite uses an injected synthetic detector. For real inference compare the same sample via the dashboard, Swagger UI and curl with identical settings. The Docker command mounts only approved weights and the built site read-only. Uploads are bounded in memory and no result database, image archive or remote inference service is used. Intentional downloads remain on the operator's computer.
 
-Keep a single process to enforce exclusive file processing across images and [MP4 reviews](video-review.md). Still images remain in memory. Video files use temporary storage. No camera, training or ONNX serving endpoints are enabled. Stop the local container after the demonstration with `docker stop safetyvision-review`.
+Keep a single process to enforce exclusive file processing across images and [MP4 reviews](video-review.md). Still images remain in memory. Video files use temporary storage. [Live sources](live.md) reserve the same worker capacity until stopped. Stop the local container after the demonstration with `docker stop safetyvision-review`.
