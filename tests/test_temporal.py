@@ -114,3 +114,13 @@ def test_ambiguous_reappearance_drops_number():
     sample(tracker, 40_000, ())
     rows = sample(tracker, 80_000, (1, 2))
     assert [r["track"] for r in rows] == [2, 3]
+
+
+def test_tracking_only_frame_cannot_advance_ppe_evidence():
+    tracker = ShotTracker()
+    sample(tracker, 0)
+    sample(tracker, 150_000)
+    tracker.link(300_000, {0: (0, 0, 100, 200)})
+    row = sample(tracker, 450_000)[0]
+    assert row["track"] == 1
+    assert row["signals"]["helmet"]["samples"] == 1
