@@ -46,6 +46,7 @@ scratch/
 *.jpg
 *.jpeg
 *.png
+!web/public/site-demo.png
 *.webp
 *.mp4
 *.mov

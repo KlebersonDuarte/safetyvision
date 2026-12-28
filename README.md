@@ -8,7 +8,9 @@ Keep private media, datasets, model weights, credentials and experiment outputs 
 
 ## Current scope
 
-The project includes an environment check, a [reproducible Construction-PPE audit](docs/dataset.md), an [annotation and augmentation exercise](docs/annotation.md) and a [local GPU baseline and pilot](docs/pilot.md). The web entry point is a build check. The inference API and multi-camera review are future milestones. No dataset, pretrained weights or camera are required for the checks below.
+The [image review guide](docs/image-review.md) starts the local FastAPI service and React dashboard. Upload a JPEG or PNG, inspect evidence per person, compare two runs and export an annotated still. The browser and Swagger UI use the same local endpoint. Video and multi-camera review in the application remain future milestones.
+
+The project includes an environment check, a [reproducible Construction-PPE audit](docs/dataset.md), an [annotation and augmentation exercise](docs/annotation.md) and a [local GPU baseline and pilot](docs/pilot.md). The lightweight checks use synthetic fixtures and require no weights, dataset or camera.
 
 The [visual validation review](docs/error-review.md) compares reference boxes and pilot predictions in a local browser. Use its confusion matrix to explore false positives, missed objects and class substitutions.
 
@@ -50,9 +52,10 @@ $python = ".\.venv\Scripts\python.exe"
 & $python -m pytest -q
 npm.cmd --prefix web ci --ignore-scripts
 npm.cmd --prefix web run build
+npm.cmd --prefix web test
 ```
 
-The media tests encode and decode four synthetic frames with irregular timestamps, check order and verify rejection of a corrupted MP4. They run entirely in memory.
+The web test uses an installed Chrome browser and a simulated service. The media tests encode and decode four synthetic frames with irregular timestamps, check order and verify rejection of a corrupted MP4. They run entirely in memory.
 
 ## GPU check
 
