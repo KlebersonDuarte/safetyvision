@@ -74,3 +74,8 @@
 !scripts/track_capture.py
 !scripts/track_compare.py
 !tests/test_tracking.py
+!safetyvision/api.py
+!safetyvision/contracts.py
+!safetyvision/images.py
+!safetyvision/inference.py
+!tests/test_api.py

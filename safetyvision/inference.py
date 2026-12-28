@@ -1,0 +1,254 @@
+"""Offline, single-model PyTorch adapter and image review pipeline."""
+
+import hashlib
+import math
+import os
+import time
+from datetime import UTC, datetime
+from pathlib import Path
+from uuid import uuid4
+
+import numpy as np
+
+from safetyvision import association
+from safetyvision.images import MAX_BYTES, MAX_PIXELS, Problem, decode
+
+LABELS = ("person", "helmet", "vest", "no_helmet", "no_vest")
+SIZE = 960
+CATALOG = {
+    "yolo26s-ppe": (
+        "runs/tuning-02/pair/yolo26s/fit/weights/best.pt",
+        "a603ef53c398f669059caaee87c6bc902fc09e2252477de5837e139baeb4311c",
+        "ppe",
+    ),
+    "yolo26n-ppe": (
+        "runs/tuning-02/pair/yolo26n/fit/weights/best.pt",
+        "afba5872472b4fb04f1b3f9c461563b498f91476e290e97280a2f30e79d48974",
+        "ppe",
+    ),
+    "yolo26n-coco": (
+        "weights/yolo26n.pt",
+        "9b09cc8bf347f0fc8a5f7657480587f25db09b34bf33b0652110fb03a8ad4fef",
+        "person_only",
+    ),
+}
+
+
+def settings(options, ready):
+    selection = dict(ready["defaults"], **options)
+    try:
+        score = float(selection["confidence_min"])
+    except (ValueError, TypeError):
+        score = math.nan
+    if (
+        not 0 <= score <= 1
+        or selection["runtime"] != "pytorch"
+        or selection["device"] not in ("cpu", "cuda")
+    ):
+        raise Problem(422, "invalid_settings", "Check the confidence, runtime and device.")
+    model = next((m for m in ready["models"] if m["model_id"] == selection["model_id"]), None)
+    if not model:
+        raise Problem(422, "invalid_settings", "Select a model from the local catalog.")
+    if not model["available"]:
+        raise Problem(503, "model_unavailable", model["reason"])
+    if selection["device"] not in model["devices"]:
+        raise Problem(
+            503, "device_unavailable", "This device is unavailable. Select a listed device."
+        )
+    selection.update(
+        confidence_min=score,
+        revision=1,
+        policy_version=association.POLICY["version"],
+        preprocessing_version="exif-rgb-960-v1",
+    )
+    return model, selection
+
+
+class Engine:
+    def __init__(self, root=Path(".")):
+        self.root = root
+        self.loaded = None
+        self.model = None
+        self.failed = None
+        self.checked = {}
+        self.devices = []
+        self.gpu = None
+        self.version = None
+
+    def start(self):
+        os.environ.update(YOLO_OFFLINE="true", YOLO_AUTOINSTALL="false")
+        try:
+            import torch
+            from ultralytics import YOLO
+
+            self.factory = YOLO
+            self.version = str(torch.__version__)
+            self.devices = ["cpu"]
+            if torch.cuda.is_available():
+                self.gpu = torch.cuda.get_device_name(0)
+                self.devices.insert(0, "cuda")
+        except (ImportError, RuntimeError, OSError):
+            return
+
+    def valid(self, key):
+        relative, digest, _ = CATALOG[key]
+        path = self.root / relative
+        try:
+            stat = path.stat()
+            stamp = (stat.st_size, stat.st_mtime_ns, stat.st_ino)
+            if self.checked.get(key) != stamp:
+                with path.open("rb") as file:
+                    if hashlib.file_digest(file, "sha256").hexdigest() != digest:
+                        return False
+                self.checked[key] = stamp
+            return True
+        except OSError:
+            return False
+
+    def ready(self, busy):
+        models = []
+        loaded, failed = self.loaded, self.failed
+        for key, (_, digest, capability) in CATALOG.items():
+            available = bool(self.devices) and self.valid(key)
+            reason = "Local weights are missing or do not match the verified model."
+            if not self.devices:
+                reason = "PyTorch is unavailable. Start the local inference container."
+            models.append(
+                dict(
+                    model_id=key,
+                    version=digest[:12],
+                    artifact_digest=digest,
+                    class_map_version="ppe-v1" if capability == "ppe" else "coco-person-v1",
+                    capability=capability,
+                    available=available,
+                    reason=None if available else reason,
+                    devices=self.devices if available else [],
+                    supported_runtimes=["pytorch"],
+                    loaded_device=loaded[1] if loaded and loaded[0] == key else None,
+                    failed_device=failed[1] if failed and failed[0] == key else None,
+                    input_size=[SIZE, SIZE],
+                )
+            )
+        default = next((m for m in models if m["available"]), models[0])
+        return dict(
+            ready=default["available"],
+            models=models,
+            gpu=self.gpu,
+            defaults=dict(
+                model_id=default["model_id"],
+                device=self.devices[0] if self.devices else "cpu",
+                runtime="pytorch",
+                confidence_min=0.25,
+            ),
+            limits=dict(max_bytes=MAX_BYTES, max_pixels=MAX_PIXELS),
+            busy_mode="image" if busy else None,
+            max_live_sources=0,
+            available_live_slots=0,
+            providers=self.devices,
+            torch_version=self.version,
+        )
+
+    def predict(self, image, config):
+        key, device = config["model_id"], config["device"]
+        baseline = CATALOG[key][2] == "person_only"
+        try:
+            if self.loaded != (key, device):
+                self.loaded = self.model = None
+                if not self.valid(key):
+                    raise ValueError("Invalid artifact")
+                model = self.factory(str(self.root / CATALOG[key][0]))
+                expected = {0: "person"} if baseline else dict(enumerate(LABELS))
+                if model.task != "detect" or any(
+                    model.names.get(i) != v for i, v in expected.items()
+                ):
+                    raise ValueError("Unexpected model")
+                self.model = model
+            result = self.model.predict(
+                np.asarray(image)[:, :, ::-1].copy(),
+                imgsz=SIZE,
+                conf=0.0,
+                classes=[0] if baseline else None,
+                device="cuda:0" if device == "cuda" else "cpu",
+                save=False,
+                verbose=False,
+            )[0]
+            if self.model.predictor.device.type != device:
+                raise ValueError("Unexpected provider")
+            detections = [
+                association.Detection(LABELS[int(c)], score, (x, y, r, b))
+                for x, y, r, b, score, c in result.boxes.data.cpu().tolist()
+                if score >= config["confidence_min"]
+            ]
+            self.loaded = (key, device)
+            self.failed = None
+            return detections
+        except Exception:
+            self.failed = (key, device)
+            self.loaded = self.model = None
+            raise Problem(
+                500, "inference_failed", "The model could not run. Retry or change device."
+            ) from None
+        finally:
+            # Ultralytics caches the last image and result on the reusable predictor.
+            if self.model is not None and self.model.predictor is not None:
+                predictor = self.model.predictor
+                predictor.dataset = predictor.batch = predictor.results = predictor.plotted_img = (
+                    None
+                )
+
+
+def analyze(engine, data, mime, options):
+    start = time.perf_counter()
+    started = datetime.now(UTC)
+    model, config = settings(options, engine.ready(True))
+    image, kind = decode(data, mime)
+    prepared = time.perf_counter()
+    detections = engine.predict(image, config)
+    inferred = time.perf_counter()
+    result = association.review_frame(
+        image,
+        detections,
+        cutoff=config["confidence_min"],
+        capability="ppe" if model["capability"] == "ppe" else "people_only",
+    )
+    uid = uuid4().hex
+    frame = dict(
+        run_id=uid,
+        frame_index=0,
+        presentation_us=0,
+        config_revision=1,
+        width_px=image.width,
+        height_px=image.height,
+        capability=model["capability"],
+        people_count=result["people_count"],
+        reviews=result["reviews"],
+        counts=result["counts"],
+        detections=[
+            dict(detection_id=i, label=d.label, score=d.score, box=d.box)
+            for i, d in enumerate(detections)
+        ],
+        unassigned_ids=result.get("unassigned_ids", []),
+    )
+    end = time.perf_counter()
+    frame["timings"] = dict(
+        preprocess_ms=(prepared - start) * 1000,
+        inference_ms=(inferred - prepared) * 1000,
+        postprocess_ms=(end - inferred) * 1000,
+        total_ms=(end - start) * 1000,
+    )
+    return dict(
+        run_id=uid,
+        mode="image",
+        status="completed",
+        started_at=started,
+        finished_at=datetime.now(UTC),
+        config=config,
+        model_version=model["version"],
+        artifact_digest=model["artifact_digest"],
+        class_map_version=model["class_map_version"],
+        provider=config["device"],
+        media=dict(
+            kind="image", format=kind, display_width_px=image.width, display_height_px=image.height
+        ),
+        frame=frame,
+    )
