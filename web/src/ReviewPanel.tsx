@@ -25,8 +25,14 @@ import {
   type Result,
 } from "./review"
 
-export function Metrics({ result }: { result?: Result }) {
-  const { counts, people_count } = result?.frame ?? {}
+export function Metrics({
+  result,
+  moment,
+}: {
+  result?: Result
+  moment?: Pick<Result["frame"], "counts" | "people_count">
+}) {
+  const { counts, people_count } = moment ?? result?.frame ?? {}
   return (
     <div className="metrics">
       {[
@@ -194,6 +200,12 @@ export function ReviewPanel({
                     </>
                   ) : (
                     <span className="item">Person confidence {pct(p.score)}</span>
+                  )}
+                  {p.duplicate && (
+                    <span className="item potentially_missing">
+                      <CircleHelp />
+                      Possible duplicate of track #{p.duplicate}
+                    </span>
                   )}
                 </span>
                 <ChevronDown className="chevron" />

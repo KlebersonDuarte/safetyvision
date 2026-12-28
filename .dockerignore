@@ -79,3 +79,6 @@
 !safetyvision/images.py
 !safetyvision/inference.py
 !tests/test_api.py
+!safetyvision/jobs.py
+!safetyvision/video.py
+!tests/test_video_api.py

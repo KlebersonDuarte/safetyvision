@@ -12,6 +12,8 @@ import {
   X,
   ScanLine,
   Settings2,
+  Image as ImageIcon,
+  Video,
 } from "lucide-react"
 import {
   detect,
@@ -25,6 +27,7 @@ import {
 } from "./review"
 import { Metrics, ReviewPanel, List } from "./ReviewPanel"
 import { Viewer, type Source } from "./Viewer"
+import { VideoReview } from "./VideoReview"
 import "./style.css"
 
 function SettingsDialog({
@@ -116,6 +119,9 @@ function SettingsDialog({
 }
 
 function Dashboard() {
+  const [video, setVideo] = useState(location.hash === "#video")
+  const [videoBusy, setVideoBusy] = useState(false)
+  const mode = useRef(video)
   const [ready, setReady] = useState<Ready>()
   const [config, setConfig] = useState<Settings>()
   const [source, setSource] = useState<Source>()
@@ -199,19 +205,29 @@ function Dashboard() {
         return
       }
       setError("")
-      if (!job.current) await choose(undefined, info.defaults)
+      if (!job.current && !mode.current) await choose(undefined, info.defaults)
     } catch {
       setError("Could not connect to the local API. Check the service and retry.")
     }
   }
   useEffect(() => {
     void connect()
+    if (mode.current) document.title = "Video analysis · SafetyVision"
     return () => job.current?.abort()
   }, [])
   function apply(next: Settings) {
     setConfig(next)
     openSettings(false)
-    if (source && runs.length > 0) void analyze(source, next)
+    if (!video && source && runs.length > 0) void analyze(source, next)
+  }
+
+  function changeMode(next: boolean) {
+    if (next === video || videoBusy || busy) return
+    reset()
+    mode.current = next
+    setVideo(next)
+    history.replaceState(null, "", next ? "#video" : "#image")
+    document.title = (next ? "Video" : "Image") + " analysis · SafetyVision"
   }
 
   return (
@@ -219,7 +235,7 @@ function Dashboard() {
       className="app"
       onDragOver={(e) => {
         e.preventDefault()
-        dragging(true)
+        if (!video) dragging(true)
       }}
       onDragLeave={(e) => {
         if (!e.relatedTarget) dragging(false)
@@ -227,6 +243,7 @@ function Dashboard() {
       onDrop={(e) => {
         e.preventDefault()
         dragging(false)
+        if (video) return
         if (e.dataTransfer.files.length === 1) void choose(e.dataTransfer.files[0])
         else setError("Drop a single JPEG or PNG file.")
       }}
@@ -237,6 +254,16 @@ function Dashboard() {
             <img src="/mark.svg" alt="" />
             SafetyVision
           </div>
+          <nav className="switch modes" aria-label="Analysis mode">
+            <button aria-pressed={!video} disabled={videoBusy} onClick={() => changeMode(false)}>
+              <ImageIcon />
+              Images
+            </button>
+            <button aria-pressed={video} disabled={busy} onClick={() => changeMode(true)}>
+              <Video />
+              Videos
+            </button>
+          </nav>
           <div className="toplinks">
             <span className={"status " + (ready?.ready ? "online" : "")}>
               <i />
@@ -249,128 +276,141 @@ function Dashboard() {
         </div>
       </header>
       <main className="wrap">
-        <div className="row title">
-          <div>
-            <h1>Image analysis</h1>
-            <p>Detect people and review personal protective equipment.</p>
-          </div>
-          <div className="actions">
-            <input
-              ref={input}
-              hidden
-              type="file"
-              accept="image/jpeg,image/png"
-              onChange={(e) => {
-                const file = e.target.files?.[0]
-                e.target.value = ""
-                if (file) void choose(file)
-              }}
-            />
-            <button
-              className="secondary"
-              disabled={!ready?.ready || busy}
-              onClick={() => openSettings(true)}
-            >
-              <SlidersHorizontal />
-              Settings
-            </button>
-            <button
-              className={source && !result && !busy ? "secondary" : "primary"}
-              onClick={() => input.current?.click()}
-            >
-              <Upload />
-              Upload image
-            </button>
-            {source && !result && !busy && config && ready?.ready && (
-              <button className="primary" onClick={() => void analyze(source, config)}>
-                <ScanLine />
-                Analyze image
-              </button>
-            )}
-          </div>
-        </div>
-        {error && (
-          <div className="error" role="alert">
-            {error}
-            <button onClick={() => void connect()}>Reconnect</button>
-          </div>
-        )}
-        <Metrics result={result} />
-        <div className="workspace">
-          {source ? (
-            <Viewer
-              key={source.image.src + (result?.run_id ?? "")}
-              source={source}
-              result={result}
-              selected={selected}
-              select={select}
-              busy={busy}
-              clear={reset}
-            />
-          ) : (
-            <section className="panel empty">
-              <button onClick={() => input.current?.click()}>
-                <ImagePlus />
-                <strong>Drop an image here or browse files</strong>
-                <span>JPEG or PNG · Up to 10 MiB and 20 megapixels</span>
-              </button>
-              {ready?.ready && (
-                <button className="flat" onClick={() => void choose(undefined, config)}>
-                  Try the synthetic sample
-                </button>
-              )}
-            </section>
-          )}
-          <ReviewPanel
-            key={result?.run_id ?? "empty"}
-            result={result}
-            image={source?.image}
-            selected={selected}
-            select={select}
+        {video ? (
+          <VideoReview
+            config={config}
+            online={!!ready?.ready}
+            setBusy={setVideoBusy}
+            settings={() => openSettings(true)}
+            connectionError={error}
+            reconnect={connect}
           />
-        </div>
-        {config && (
-          <div className="runbar">
-            <div>
-              <ScanLine />
-              {modelName((result?.config ?? config).model_id)}
-            </div>
-            <div>
-              <Cpu />
-              {(result?.config ?? config).device === "cuda" ? "CUDA" : "CPU"} · PyTorch
-            </div>
-            <div>
-              <Settings2 />
-              {pct((result?.config ?? config).confidence_min)} confidence
-            </div>
-            {result && (
+        ) : (
+          <>
+            <div className="row title">
               <div>
-                <Clock3 />
-                {Math.round(result.frame.timings.total_ms)} ms total
+                <h1>Image analysis</h1>
+                <p>Detect people and review personal protective equipment.</p>
               </div>
-            )}
-            {(runs.length === 2 || (!busy && active === -1 && runs.length > 0)) && (
-              <div className="switch">
-                {runs.map((r, i) => (
-                  <button
-                    key={r.run_id}
-                    disabled={busy}
-                    aria-pressed={i === active}
-                    onClick={() => {
-                      setActive(i)
-                      select(null)
-                      setError("")
-                      setConfig(r.config)
-                    }}
-                  >
-                    {i ? "Previous" : "Latest"}
+              <div className="actions">
+                <input
+                  ref={input}
+                  hidden
+                  type="file"
+                  accept="image/jpeg,image/png"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0]
+                    e.target.value = ""
+                    if (file) void choose(file)
+                  }}
+                />
+                <button
+                  className="secondary"
+                  disabled={!ready?.ready || busy}
+                  onClick={() => openSettings(true)}
+                >
+                  <SlidersHorizontal />
+                  Settings
+                </button>
+                <button
+                  className={source && !result && !busy ? "secondary" : "primary"}
+                  onClick={() => input.current?.click()}
+                >
+                  <Upload />
+                  Upload image
+                </button>
+                {source && !result && !busy && config && ready?.ready && (
+                  <button className="primary" onClick={() => void analyze(source, config)}>
+                    <ScanLine />
+                    Analyze image
                   </button>
-                ))}
+                )}
+              </div>
+            </div>
+            {error && (
+              <div className="error" role="alert">
+                {error}
+                <button onClick={() => void connect()}>Reconnect</button>
               </div>
             )}
-          </div>
+            <Metrics result={result} />
+            <div className="workspace">
+              {source ? (
+                <Viewer
+                  key={source.image.src + (result?.run_id ?? "")}
+                  source={source}
+                  result={result}
+                  selected={selected}
+                  select={select}
+                  busy={busy}
+                  clear={reset}
+                />
+              ) : (
+                <section className="panel empty">
+                  <button onClick={() => input.current?.click()}>
+                    <ImagePlus />
+                    <strong>Drop an image here or browse files</strong>
+                    <span>JPEG or PNG · Up to 10 MiB and 20 megapixels</span>
+                  </button>
+                  {ready?.ready && (
+                    <button className="flat" onClick={() => void choose(undefined, config)}>
+                      Try the synthetic sample
+                    </button>
+                  )}
+                </section>
+              )}
+              <ReviewPanel
+                key={result?.run_id ?? "empty"}
+                result={result}
+                image={source?.image}
+                selected={selected}
+                select={select}
+              />
+            </div>
+            {config && (
+              <div className="runbar">
+                <div>
+                  <ScanLine />
+                  {modelName((result?.config ?? config).model_id)}
+                </div>
+                <div>
+                  <Cpu />
+                  {(result?.config ?? config).device === "cuda" ? "CUDA" : "CPU"} · PyTorch
+                </div>
+                <div>
+                  <Settings2 />
+                  {pct((result?.config ?? config).confidence_min)} confidence
+                </div>
+                {result && (
+                  <div>
+                    <Clock3 />
+                    {Math.round(result.frame.timings.total_ms)} ms total
+                  </div>
+                )}
+                {(runs.length === 2 || (!busy && active === -1 && runs.length > 0)) && (
+                  <div className="switch">
+                    {runs.map((r, i) => (
+                      <button
+                        key={r.run_id}
+                        disabled={busy}
+                        aria-pressed={i === active}
+                        onClick={() => {
+                          setActive(i)
+                          select(null)
+                          setError("")
+                          setConfig(r.config)
+                        }}
+                      >
+                        {i ? "Previous" : "Latest"}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+            {result && <List result={result} />}
+          </>
         )}
-        {result && <List result={result} />}
       </main>
       {settings && ready && config && (
         <SettingsDialog ready={ready} initial={config} apply={apply} close={() => openSettings(false)} />

@@ -27,6 +27,13 @@ export type Result = {
   run_id: string
   model_version: string
   frame: {
+    frame_index: number
+    tracks?: {
+      person_detection_id: number
+      track: number
+      resumed: boolean
+      possible_duplicate_of?: number
+    }[]
     width_px: number
     height_px: number
     people_count: number
@@ -68,11 +75,15 @@ export function persons(result?: Result) {
   return (f?.detections ?? [])
     .filter((d) => d.label === "person")
     .sort((a, b) => a.box[0] - b.box[0])
-    .map((d, i) => ({
-      ...d,
-      name: "Person " + String(i + 1).padStart(2, "0"),
-      review: f?.reviews?.find((r) => r.person_detection_id === d.detection_id),
-    }))
+    .map((d, i) => {
+      const track = f?.tracks?.find((t) => t.person_detection_id === d.detection_id)
+      return {
+        ...d,
+        name: track ? "Track #" + track.track : "Person " + String(i + 1).padStart(2, "0"),
+        duplicate: track?.possible_duplicate_of,
+        review: f?.reviews?.find((r) => r.person_detection_id === d.detection_id),
+      }
+    })
 }
 export function reason(item: Assessment) {
   const reasons: Record<string, string> = {
@@ -95,19 +106,25 @@ export async function readiness(): Promise<Ready> {
   if (![200, 503].includes(response.status)) throw new Error("Local service unavailable.")
   return response.json()
 }
-export async function detect(file: File, config: Settings, signal: AbortSignal): Promise<Result> {
+export async function sessionHeaders(signal?: AbortSignal) {
   const session = await fetch(url + "session", { method: "POST", headers, signal })
   if (!session.ok) throw new Error("Could not open a local session.")
   const { token } = await session.json()
+  return { ...headers, "X-Request-Token": token }
+}
+export function mediaForm(file: File, config: Settings, name: string) {
   const form = new FormData()
-  form.append("file", file, "image")
+  form.append("file", file, name)
   for (const key of ["model_id", "runtime", "device", "confidence_min"] as const)
     form.append(key, String(config[key]))
+  return form
+}
+export async function detect(file: File, config: Settings, signal: AbortSignal): Promise<Result> {
   const response = await fetch(url + "detect", {
     method: "POST",
     signal,
-    body: form,
-    headers: { ...headers, "X-Request-Token": token },
+    body: mediaForm(file, config, "image"),
+    headers: await sessionHeaders(signal),
   })
   const payload = await response.json()
   if (!response.ok) throw new Error(payload.message ?? "Analysis failed. Try again.")

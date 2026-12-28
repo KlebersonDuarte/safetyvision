@@ -140,7 +140,15 @@ class Engine:
                 runtime="pytorch",
                 confidence_min=0.25,
             ),
-            limits=dict(max_bytes=MAX_BYTES, max_pixels=MAX_PIXELS),
+            limits=dict(
+                max_bytes=MAX_BYTES,
+                max_pixels=MAX_PIXELS,
+                video_max_bytes=100 * 1024**2,
+                video_max_seconds=60,
+                video_max_fps=30,
+                video_long_edge=1920,
+                video_short_edge=1080,
+            ),
             busy_mode="image" if busy else None,
             max_live_sources=0,
             available_live_slots=0,
@@ -202,40 +210,8 @@ def analyze(engine, data, mime, options):
     started = datetime.now(UTC)
     model, config = settings(options, engine.ready(True))
     image, kind = decode(data, mime)
-    prepared = time.perf_counter()
-    detections = engine.predict(image, config)
-    inferred = time.perf_counter()
-    result = association.review_frame(
-        image,
-        detections,
-        cutoff=config["confidence_min"],
-        capability="ppe" if model["capability"] == "ppe" else "people_only",
-    )
     uid = uuid4().hex
-    frame = dict(
-        run_id=uid,
-        frame_index=0,
-        presentation_us=0,
-        config_revision=1,
-        width_px=image.width,
-        height_px=image.height,
-        capability=model["capability"],
-        people_count=result["people_count"],
-        reviews=result["reviews"],
-        counts=result["counts"],
-        detections=[
-            dict(detection_id=i, label=d.label, score=d.score, box=d.box)
-            for i, d in enumerate(detections)
-        ],
-        unassigned_ids=result.get("unassigned_ids", []),
-    )
-    end = time.perf_counter()
-    frame["timings"] = dict(
-        preprocess_ms=(prepared - start) * 1000,
-        inference_ms=(inferred - prepared) * 1000,
-        postprocess_ms=(end - inferred) * 1000,
-        total_ms=(end - start) * 1000,
-    )
+    frame = review(engine, image, model, config, uid, start)
     return dict(
         run_id=uid,
         mode="image",
@@ -252,3 +228,46 @@ def analyze(engine, data, mime, options):
         ),
         frame=frame,
     )
+
+
+def review(engine, image, model, config, uid, start, index=0, timestamp=0, tracker=None):
+    prepared = time.perf_counter()
+    detections = engine.predict(image, config)
+    inferred = time.perf_counter()
+    result = association.review_frame(
+        image,
+        detections,
+        cutoff=config["confidence_min"],
+        capability="ppe" if model["capability"] == "ppe" else "people_only",
+    )
+    frame = dict(
+        run_id=uid,
+        frame_index=index,
+        presentation_us=timestamp,
+        config_revision=1,
+        width_px=image.width,
+        height_px=image.height,
+        capability=model["capability"],
+        people_count=result["people_count"],
+        reviews=result["reviews"],
+        counts=result["counts"],
+        detections=[
+            dict(detection_id=i, label=d.label, score=d.score, box=d.box)
+            for i, d in enumerate(detections)
+        ],
+        unassigned_ids=result.get("unassigned_ids", []),
+    )
+    if tracker is not None:
+        if frame["reviews"] is None:
+            boxes = {i: d.box for i, d in enumerate(detections) if d.label == "person"}
+            frame["tracks"] = tracker.link(timestamp, boxes)
+        else:
+            frame["tracks"] = tracker.update(timestamp, detections, frame)
+    end = time.perf_counter()
+    frame["timings"] = dict(
+        preprocess_ms=(prepared - start) * 1000,
+        inference_ms=(inferred - prepared) * 1000,
+        postprocess_ms=(end - inferred) * 1000,
+        total_ms=(end - start) * 1000,
+    )
+    return frame

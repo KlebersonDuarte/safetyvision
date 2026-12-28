@@ -4,7 +4,7 @@ import asyncio
 import hmac
 import re
 import secrets
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from threading import Lock
 
@@ -16,6 +16,7 @@ from starlette.concurrency import run_in_threadpool
 from safetyvision.contracts import ProblemBody, Readiness, Result
 from safetyvision.images import Problem, upload
 from safetyvision.inference import CATALOG, Engine, analyze
+from safetyvision.jobs import Videos
 
 PREFIX = "/api/v1"
 COOKIE = "sv_session"
@@ -81,6 +82,7 @@ def failure(problem):
 def create_app(engine=None, web=Path("web/dist")):
     engine = engine or Engine()
     reservation = Lock()
+    videos = Videos(engine, reservation)
     key = secrets.token_bytes(32)
 
     def token(sid):
@@ -89,7 +91,14 @@ def create_app(engine=None, web=Path("web/dist")):
     @asynccontextmanager
     async def lifespan(app):
         await run_in_threadpool(engine.start)
-        yield
+        sweeper = asyncio.create_task(videos.sweep())
+        try:
+            yield
+        finally:
+            sweeper.cancel()
+            with suppress(asyncio.CancelledError):
+                await sweeper
+            await run_in_threadpool(videos.shutdown)
 
     app = FastAPI(
         title="SafetyVision",
@@ -128,7 +137,8 @@ def create_app(engine=None, web=Path("web/dist")):
                 "Referrer-Policy": "no-referrer",
                 "X-Frame-Options": "DENY",
                 "Content-Security-Policy": "default-src 'self'; connect-src 'self'; "
-                "img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; "
+                "img-src 'self' data: blob:; media-src 'self' blob:; "
+                "style-src 'self' 'unsafe-inline'; "
                 "script-src 'self'"
                 + (" 'unsafe-inline'" if request.url.path == "/docs" else "")
                 + "; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
@@ -160,6 +170,7 @@ def create_app(engine=None, web=Path("web/dist")):
     async def clear(request: Request, response: Response):
         if COOKIE in request.cookies:
             verify(request)
+            videos.clear(request.cookies[COOKIE])
         response.delete_cookie(COOKIE, path=PREFIX)
 
     @app.get("/docs", include_in_schema=False)
@@ -167,9 +178,11 @@ def create_app(engine=None, web=Path("web/dist")):
         return HTMLResponse(DOCS)
 
     @app.get(PREFIX + "/ready", responses={503: {"model": Readiness}})
-    def ready(response: Response) -> Readiness:
+    async def ready(response: Response) -> Readiness:
         """List verified local artifacts and devices. Busy and unavailable are distinct."""
-        status = engine.ready(reservation.locked())
+        status = await run_in_threadpool(engine.ready, reservation.locked())
+        if videos.busy:
+            status["busy_mode"] = "video"
         if not status["ready"]:
             response.status_code = 503
         return status
@@ -188,7 +201,7 @@ def create_app(engine=None, web=Path("web/dist")):
         """
         verify(request)
         if not reservation.acquire(blocking=False):
-            raise Problem(409, "analysis_busy", "An image is being analyzed. Retry shortly.")
+            raise Problem(409, "analysis_busy", "An analysis is running. Retry shortly.")
         try:
             async with asyncio.timeout(30):
                 data, mime, options = await upload(request)
@@ -206,6 +219,7 @@ def create_app(engine=None, web=Path("web/dist")):
         finally:
             reservation.release()
 
+    app.include_router(videos.router(COOKIE, verify), prefix=PREFIX)
     if web.is_dir():
         app.mount("/", StaticFiles(directory=web, html=True), name="dashboard")
     return app
