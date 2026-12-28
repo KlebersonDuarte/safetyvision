@@ -11,6 +11,8 @@ POLICY = dict(
     max_gap_us=250_000,
     min_samples=3,
     duration_us=400_000,
+    resume_us=125_000,
+    resume_iou=0.70,
 )
 
 
@@ -18,6 +20,7 @@ POLICY = dict(
 class _Track:
     number: int
     box: tuple[float, ...]
+    seen_us: int
     streaks: dict[str, tuple[int, int]] = field(default_factory=dict)
 
     def observe(self, item, state, now):
@@ -39,7 +42,8 @@ class _Track:
 class ShotTracker:
     """Use a new object at each source, shot, settings change or decoding failure."""
 
-    def __init__(self):
+    def __init__(self, *, resume=False):
+        self._resume = resume
         self._last_us = None
         self._tracks = {}
         self._next = 1
@@ -61,25 +65,54 @@ class ShotTracker:
                 raise ValueError("Expected frame-local person detection")
             boxes[pid] = detections[pid].box
 
-        previous = {}
-        if self._last_us is not None and timestamp_us - self._last_us <= POLICY["max_gap_us"]:
-            previous = {key: track.box for key, track in self._tracks.items()}
+        previous = {
+            k: t.box
+            for k, t in self._tracks.items()
+            if t.seen_us == self._last_us and timestamp_us - t.seen_us <= POLICY["max_gap_us"]
+        }
         matches = pose.match_boxes(boxes, previous)
         current = {}
+        if self._resume:
+            # Recover only isolated display numbers. Any miss destroys the evidence streak.
+            recent = {
+                k: t
+                for k, t in self._tracks.items()
+                if timestamp_us - t.seen_us <= POLICY["resume_us"]
+            }
+            lost = {k: t.box for k, t in recent.items() if k not in previous}
+            for pid, k in pose.match_boxes(boxes, lost).items():
+                if (
+                    pid not in matches
+                    and pose.overlap(boxes[pid], lost[k]) >= POLICY["resume_iou"]
+                    and not any(
+                        pose.overlap(boxes[pid], b) >= POLICY["iou"] for b in previous.values()
+                    )
+                ):
+                    matches[pid] = k
+            for k, track in recent.items():
+                if k not in matches.values() and all(
+                    pose.overlap(track.box, b) < POLICY["iou"] for b in boxes.values()
+                ):
+                    track.streaks.clear()
+                    current[k] = track
         output = []
         for pid, review in people.items():
+            resumed = pid in matches and matches[pid] not in previous
             if pid in matches:
                 track = self._tracks[matches[pid]]
                 track.box = boxes[pid]
+                track.seen_us = timestamp_us
             else:
-                track = _Track(self._next, boxes[pid])
+                track = _Track(self._next, boxes[pid], timestamp_us)
                 self._next += 1
             current[track.number] = track
             signals = {
                 item: track.observe(item, review[item]["state"], timestamp_us)
                 for item in association.ITEMS
             }
-            output.append(dict(person_detection_id=pid, track=track.number, signals=signals))
+            output.append(
+                dict(person_detection_id=pid, track=track.number, resumed=resumed, signals=signals)
+            )
         self._tracks = current
         self._last_us = timestamp_us
         return output

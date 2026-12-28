@@ -66,3 +66,7 @@
 !tests/test_selective.py
 !safetyvision/temporal.py
 !tests/test_temporal.py
+!scripts/video_clips.py
+!scripts/video_experiment.py
+!scripts/video_report.py
+!tests/test_video.py

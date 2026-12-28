@@ -16,7 +16,13 @@ from scripts.sliced_inference import FULL, run
 SEG_SHA = "3da1d83e31caec96f9300eb4064f4f62882c133c7c264d63dfe61a7c197837a4"
 
 
-def evaluate(root, weights, mode, checkpoint, folder):
+def as_detections(boxes):
+    return [association.Detection(NAMES[c], s, tuple(box)) for c, s, *box in boxes]
+
+
+def reviewer(mode, checkpoint, folder=None):
+    """Share identical routing and association between still frames and video."""
+    model = None
     if (mode in {"segment", "selective"}) != bool(checkpoint):
         raise ValueError("Segmentation modes require a segmentation checkpoint")
     if checkpoint:
@@ -32,7 +38,7 @@ def evaluate(root, weights, mode, checkpoint, folder):
         nonlocal latest
         instances = None
         image = Image.fromarray(rgb)
-        detections = [association.Detection(NAMES[c], s, tuple(box)) for c, s, *box in boxes]
+        detections = as_detections(boxes)
         route = selective.plan(image, detections, CUTOFF) if mode == "selective" else None
         latest = None
         if checkpoint and (route is None or route["reasons"]):
@@ -71,6 +77,11 @@ def evaluate(root, weights, mode, checkpoint, folder):
         with (folder / f"{idx}.npy").open("xb") as file:
             np.save(file, np.packbits(latest, axis=2), allow_pickle=False)
 
+    return review, save if checkpoint and folder else None, model
+
+
+def evaluate(root, weights, mode, checkpoint, folder):
+    review, save, model = reviewer(mode, checkpoint, folder)
     data = run(
         root,
         weights,
@@ -78,7 +89,7 @@ def evaluate(root, weights, mode, checkpoint, folder):
         tuned=True,
         limits=[CUTOFF] * len(NAMES),
         review=review,
-        save_artifacts=save if checkpoint and folder else None,
+        save_artifacts=save,
     )
     if checkpoint and (
         model.predictor is None

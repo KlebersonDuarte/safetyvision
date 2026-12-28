@@ -86,3 +86,31 @@ def test_invalid_review_fails_closed():
             tracker.update(0, [], frame)
     with pytest.raises(ValueError):
         sample(tracker, 0, helmet="unverified")
+
+
+@pytest.mark.parametrize(
+    ("delay", "offset", "resumed"),
+    [
+        (125_000, 0, True),
+        (125_001, 0, False),
+        (80_000, 20, False),
+    ],
+)
+def test_short_miss_can_restore_number_but_never_evidence(delay, offset, resumed):
+    tracker = ShotTracker(resume=True)
+    for us in (0, 200_000, 400_000):
+        old = sample(tracker, us)[0]
+    assert old["signals"]["helmet"]["persistent"]
+    assert sample(tracker, 440_000, ()) == []
+    new = sample(tracker, 400_000 + delay, (offset,))[0]
+    assert new["resumed"] is resumed
+    assert (old["track"] == new["track"]) is resumed
+    assert new["signals"]["helmet"] == dict(samples=1, elapsed_us=0, persistent=False)
+
+
+def test_ambiguous_reappearance_drops_number():
+    tracker = ShotTracker(resume=True)
+    sample(tracker, 0)
+    sample(tracker, 40_000, ())
+    rows = sample(tracker, 80_000, (1, 2))
+    assert [r["track"] for r in rows] == [2, 3]
