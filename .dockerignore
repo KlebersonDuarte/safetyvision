@@ -64,3 +64,5 @@
 !tests/test_segmentation.py
 !safetyvision/selective.py
 !tests/test_selective.py
+!safetyvision/temporal.py
+!tests/test_temporal.py
