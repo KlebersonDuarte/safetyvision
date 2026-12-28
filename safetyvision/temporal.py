@@ -50,10 +50,6 @@ class ShotTracker:
 
     def update(self, timestamp_us, detections, frame):
         """Keep raw reviews immutable. Only mutually clear adjacent boxes inherit history."""
-        if type(timestamp_us) is not int or timestamp_us < 0:
-            raise ValueError("Expected a nonnegative integer presentation time")
-        if self._last_us is not None and timestamp_us <= self._last_us:
-            raise ValueError("Non-increasing presentation time")
         if frame["capability"] != "ppe":
             raise ValueError("Expected a successful PPE frame")
         people = {r["person_detection_id"]: r for r in frame["reviews"]}
@@ -64,6 +60,28 @@ class ShotTracker:
             if not 0 <= pid < len(detections) or detections[pid].label != "person":
                 raise ValueError("Expected frame-local person detection")
             boxes[pid] = detections[pid].box
+        output = self._link(timestamp_us, boxes)
+        for row in output:
+            track = self._tracks[row["track"]]
+            review = people[row["person_detection_id"]]
+            row["signals"] = {
+                item: track.observe(item, review[item]["state"], timestamp_us)
+                for item in association.ITEMS
+            }
+        return output
+
+    def link(self, timestamp_us, boxes):
+        """Associate validated person boxes alone for the tracking benchmark."""
+        output = self._link(timestamp_us, boxes)
+        for track in self._tracks.values():
+            track.streaks.clear()
+        return output
+
+    def _link(self, timestamp_us, boxes):
+        if type(timestamp_us) is not int or timestamp_us < 0:
+            raise ValueError("Expected a nonnegative integer presentation time")
+        if self._last_us is not None and timestamp_us <= self._last_us:
+            raise ValueError("Non-increasing presentation time")
 
         previous = {
             k: t.box
@@ -96,7 +114,7 @@ class ShotTracker:
                     track.streaks.clear()
                     current[k] = track
         output = []
-        for pid, review in people.items():
+        for pid in boxes:
             resumed = pid in matches and matches[pid] not in previous
             if pid in matches:
                 track = self._tracks[matches[pid]]
@@ -106,13 +124,7 @@ class ShotTracker:
                 track = _Track(self._next, boxes[pid], timestamp_us)
                 self._next += 1
             current[track.number] = track
-            signals = {
-                item: track.observe(item, review[item]["state"], timestamp_us)
-                for item in association.ITEMS
-            }
-            output.append(
-                dict(person_detection_id=pid, track=track.number, resumed=resumed, signals=signals)
-            )
+            output.append(dict(person_detection_id=pid, track=track.number, resumed=resumed))
         self._tracks = current
         self._last_us = timestamp_us
         return output
