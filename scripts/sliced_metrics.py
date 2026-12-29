@@ -14,20 +14,29 @@ from scripts.verify_ppe import MANIFEST_SHA
 
 
 def average_precision(root, record, method, *, expected_sha=PILOT_SHA):
-    import torch
-    from ultralytics.models.yolo.detect.val import DetectionValidator
-    from ultralytics.utils.metrics import DetMetrics
-
     if record["weights"] != expected_sha or record["manifest"] != MANIFEST_SHA:
         raise ValueError("Unexpected validation artifacts")
-    metrics = DetMetrics(names=dict(enumerate(NAMES)))
-    validator = DetectionValidator(save_dir=Path("/tmp/sahi-metrics"), args={"plots": False})
+    inputs = []
     for row in map(json.loads, checked(root / "manifest.jsonl", MANIFEST_SHA).splitlines()):
         if row["split"] != "val":
             continue
         file = Path(row["file"])
         label = checked(root / "labels/val" / file.with_suffix(".txt"), row["label_sha256"])
         refs, _ = parse_labels(label.decode(), sum(row["counts"].values()))
+        inputs.append((row, refs, record["images"][str(row["row_id"])][method]))
+    return ranked_metrics(inputs, NAMES, 2213)
+
+
+def ranked_metrics(inputs, names, support):
+    """Use the same AP implementation for verified splits and supported class sets."""
+    import torch
+    from ultralytics.models.yolo.detect.val import DetectionValidator
+    from ultralytics.utils.metrics import DetMetrics
+
+    metrics = DetMetrics(names=dict(enumerate(names)))
+    validator = DetectionValidator(save_dir=Path("/tmp/sahi-metrics"), args={"plots": False})
+    for row, refs, values in inputs:
+        file = Path(row["file"])
         w, h = row["width"], row["height"]
         cls = torch.tensor([b.category for b in refs], dtype=torch.float32)
         xyxy = torch.tensor(
@@ -37,7 +46,6 @@ def average_precision(root, record, method, *, expected_sha=PILOT_SHA):
             ],
             dtype=torch.float32,
         ).reshape(-1, 4)
-        values = record["images"][str(row["row_id"])][method]
         pred = torch.tensor(sorted(values, key=lambda p: -p[1])[:300], dtype=torch.float32).reshape(
             -1, 6
         )
@@ -56,13 +64,13 @@ def average_precision(root, record, method, *, expected_sha=PILOT_SHA):
         )
     metrics.process(plot=False)
     if (
-        list(metrics.box.ap_class_index) != list(range(len(NAMES)))
-        or sum(metrics.nt_per_class) != 2213
+        list(metrics.box.ap_class_index) != list(range(len(names)))
+        or sum(metrics.nt_per_class) != support
     ):
-        raise ValueError("Unexpected validation support")
+        raise ValueError("Unexpected class support")
     return dict(
         mean=scores(metrics.box.mean_results()),
-        classes={name: scores(metrics.box.class_result(i)) for i, name in enumerate(NAMES)},
+        classes={name: scores(metrics.box.class_result(i)) for i, name in enumerate(names)},
     )
 
 
