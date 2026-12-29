@@ -36,7 +36,7 @@ These private dashboard routes share the browser session under `/api/v1`. Swagge
 
 | Operation | Behavior |
 | --- | --- |
-| POST /videos | One multipart file with the image configuration fields. Returns 202 and Location after admission. A second analysis receives 409. |
+| POST /videos | One multipart file with the image configuration fields. Returns 202 and Location after admission. A second analysis receives 409. If the worker refuses the submission, the API returns 503 and keeps the previous completed result. |
 | GET /videos/{id} | Progress, settings, timing, terminal status and sanitized errors. |
 | POST /videos/{id}/cancel | Cooperatively stops between operations. If verification already committed, completion wins. |
 | GET /videos/{id}/timeline and /frames/{index} | Presentation intervals and counts, then a single detailed frame with track references. |
