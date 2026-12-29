@@ -436,7 +436,8 @@ def test_process_restart_discards_interrupted_review(tmp_path):
 
 def test_video_expiry_is_independent_per_session(app, monkeypatch):
     client, _ = app
-    clock = time.monotonic()
+    # Use an exactly representable origin so two advances reach the TTL boundary.
+    clock = 1000.0
 
     class Clock:
         @staticmethod
