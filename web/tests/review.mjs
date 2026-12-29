@@ -74,7 +74,12 @@ try {
           max_live_sources: 1,
           limits: { live_target_fps: 5 },
           defaults: config,
-          models: [{ model_id: config.model_id, available: true, devices: ["cpu"] }],
+          models: [
+            { model_id: config.model_id, available: true, supported_runtimes: ["pytorch", "onnx"],
+              runtime_devices: { pytorch: ["cpu"], onnx: ["cpu"] } },
+            { model_id: "yolo26n-ppe", available: true, supported_runtimes: ["pytorch"],
+              runtime_devices: { pytorch: ["cpu"] } },
+          ],
         },
       })
     if (url.pathname === "/api/v1/session")
@@ -129,7 +134,9 @@ try {
       assert.ok(!data.includes("site-demo.png"))
       requests++
       if (requests === 2) return route.fulfill({ status: 409, json: { message: "Analysis busy" } })
-      return route.fulfill({ json: fixture(data.includes('name="confidence_min"\r\n\r\n1\r\n')) })
+      const result = fixture(data.includes('name="confidence_min"\r\n\r\n1\r\n'))
+      if (data.includes('name="runtime"\r\n\r\nonnx\r\n')) result.config.runtime = "onnx"
+      return route.fulfill({ json: result })
     }
     return route.continue()
   })
@@ -157,10 +164,18 @@ try {
   await button("Analyze image").click()
   await person.waitFor()
   await button("Settings").click()
+  await button("ONNX Runtime").click()
+  await page.getByLabel("Detection model").selectOption("yolo26n-ppe")
+  assert.ok(await button("ONNX Runtime").isDisabled())
+  assert.equal(await button("PyTorch").getAttribute("aria-pressed"), "true")
+  await button("Reset").click()
+  await button("ONNX Runtime").click()
   await page.getByRole("slider").press("End")
   await button("Apply settings").click()
   await page.getByText("No people detected").waitFor()
+  await page.getByText("CPU · ONNX Runtime").waitFor()
   await button("Previous").click()
+  await page.getByText("CPU · PyTorch").waitFor()
   await person.waitFor()
   for (const width of [320, 390, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 820 })

@@ -11,7 +11,7 @@ from fastapi import APIRouter, Request
 from starlette.concurrency import run_in_threadpool
 
 from safetyvision.images import MAX_BYTES, Problem, decode
-from safetyvision.inference import assessment, settings
+from safetyvision.inference import ONNX_DIGEST, assessment, provider, settings
 
 LEASE = 30
 DEADLINE = 0.008
@@ -22,6 +22,11 @@ class Profile:
     capacity: int = 1
     batch: int = 1
     fps: int = 5
+    onnx_capacity: int = 1
+
+    @property
+    def slots(self):
+        return max(self.capacity, self.onnx_capacity)
 
 
 def measured_profile(status):
@@ -33,7 +38,13 @@ def measured_profile(status):
         for model in status["models"]
     )
     if tested and status["gpu"] == "NVIDIA GeForce RTX 3060":
-        return Profile(capacity=4, batch=4, fps=5)
+        eligible = any(
+            model["model_id"] == "yolo26s-ppe"
+            and model["runtime_digests"].get("onnx") == ONNX_DIGEST
+            and "cuda" in model["runtime_devices"].get("onnx", [])
+            for model in status["models"]
+        )
+        return Profile(capacity=4, batch=4, fps=5, onnx_capacity=4 if eligible else 1)
     return Profile()
 
 
@@ -61,6 +72,7 @@ class Work:
     config: dict
     start: float
     future: asyncio.Future
+    queued_at: float = field(default_factory=time.monotonic)
 
 
 def gone():
@@ -112,7 +124,7 @@ class Live:
 
     def configure(self, profile):
         self.profile = profile
-        self.queue = asyncio.Queue(maxsize=profile.capacity)
+        self.queue = asyncio.Queue(maxsize=profile.slots)
 
     def expire(self):
         now = time.monotonic()
@@ -151,13 +163,17 @@ class Live:
         )
         status["limits"].update(
             live_target_fps=self.profile.fps,
+            live_pytorch_sources=self.profile.capacity,
+            live_onnx_sources=self.profile.onnx_capacity,
             live_batch=self.profile.batch,
             live_lease_seconds=LEASE,
         )
 
     def capacity(self, config):
         if config["device"] == "cuda" and config["model_id"] == "yolo26s-ppe":
-            return self.profile.capacity
+            return (
+                self.profile.onnx_capacity if config["runtime"] == "onnx" else self.profile.capacity
+            )
         return 1
 
     def admit(self, owner, options):
@@ -171,7 +187,9 @@ class Live:
         if self.feeds:
             other = next(iter(self.feeds.values())).config
             if any(config[k] != other[k] for k in ("model_id", "device", "runtime")):
-                raise Problem(409, "incompatible_profile", "Use the active model and device.")
+                raise Problem(
+                    409, "incompatible_profile", "Use the active model, runtime and device."
+                )
             if len(self.feeds) >= self.capacity(config):
                 raise Problem(409, "source_limit", "No camera slots available.")
         elif not self.slot.acquire(blocking=False):
@@ -184,10 +202,13 @@ class Live:
             target_fps=fps,
             lease_seconds=LEASE,
             model_version=model["version"],
+            artifact_digest=model["artifact_digest"],
+            provider=provider(config),
             max_live_sources=self.capacity(config),
         )
 
     def process(self, batch):
+        decoding = time.monotonic()
         images = []
         valid = []
         results = {}
@@ -212,6 +233,8 @@ class Live:
                     capture_us=work.stamp,
                     config=work.config,
                     batch_size=len(valid),
+                    queue_ms=(decoding - work.queued_at) * 1000,
+                    batch_decode_ms=(prepared - decoding) * 1000,
                     frame=assessment(
                         image,
                         boxes,

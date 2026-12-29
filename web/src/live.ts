@@ -175,6 +175,9 @@ export function startFeed(
       const result: Reply = data
       if (
         path !== endpoint + "/" + result.live_id ||
+        result.config.runtime !== feed.config.runtime ||
+        result.config.device !== feed.config.device ||
+        result.config.model_id !== feed.config.model_id ||
         result.sequence !== sample.sequence ||
         result.capture_us !== capture_us ||
         result.config.revision !== state.revision + Number(change) ||

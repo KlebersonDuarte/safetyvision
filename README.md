@@ -10,7 +10,7 @@ Keep private media, datasets, model weights, credentials and experiment outputs 
 
 The local dashboard can run on **CPU without a GPU**. In the [startup guide](docs/image-review.md), omit `--gpus all` for CPU execution. The same Linux image includes the CUDA libraries and still requires the verified local weights. The GPU check below is specific to NVIDIA CUDA.
 
-The [ONNX Runtime comparison](docs/runtime.md) covers the exported YOLO26s detector, CPU and RTX 3060 validation, latency, memory and simulated streams. ONNX runs in the isolated benchmark. The dashboard uses PyTorch. Other GPU backends require compatible builds and hardware tests. Keep the service on loopback.
+The [ONNX Runtime comparison](docs/runtime.md) covers the exported YOLO26s detector, CPU and RTX 3060 validation, latency, memory and simulated streams. Choose PyTorch or ONNX Runtime under **Settings > Inference engine** for YOLO26s PPE in Images, Videos and Live. PyTorch is the default. Other GPU backends require compatible builds and hardware tests. Keep the service on loopback.
 
 TypeScript and React handle browser media, interaction and rendering. Python coordinates FastAPI, validation, tracking and inference. PyTorch, ONNX Runtime, OpenCV and the FFmpeg libraries used by PyAV execute native operations. Measure the bottleneck before moving another component across a language boundary.
 

@@ -1,15 +1,20 @@
 """Synthetic checks for the ONNX comparison, independent of optional GPU wheels."""
 
+import hashlib
 import json
+import sys
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 from PIL import Image
 
+from safetyvision import inference
 from safetyvision.association import Detection
 from safetyvision.images import Problem
 from safetyvision.inference import Engine, settings
-from scripts.runtime_lab import decode, frame_record
+from safetyvision.onnx_detector import OnnxDetector, decode
+from scripts.runtime_lab import frame_record
 from scripts.runtime_report import capacity, parity
 
 
@@ -49,7 +54,7 @@ def test_changed_state_or_missing_scene():
         parity(frame(), {})
 
 
-def test_benchmark_does_not_enable_runtime_in_dashboard():
+def test_missing_export_is_not_selectable():
     ready = Engine().ready(False)
     with pytest.raises(Problem) as exc:
         settings({"runtime": "onnx"}, ready)
@@ -82,3 +87,76 @@ def test_live_comparison_requires_matching_artifacts_and_loads(tmp_path):
     (tmp_path / "export.json").write_text(json.dumps({"sha256": "another"}))
     with pytest.raises(ValueError, match="artifacts"):
         capacity(tmp_path)
+
+
+def test_runtime_device_and_digest_are_paired(tmp_path, monkeypatch):
+    engine = Engine(tmp_path)
+    engine.devices = ["cuda", "cpu"]
+    engine.onnx_devices = ["cpu"]
+    monkeypatch.setattr(engine, "valid", lambda key: True)
+    path = tmp_path / inference.ONNX_PATH
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"test export")
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    monkeypatch.setattr(inference, "ONNX_DIGEST", digest)
+    ready = engine.ready(False)
+    assert ready["defaults"]["runtime"] == "pytorch"
+    opts = {"runtime": "onnx", "device": "cpu"}
+    model, cfg = settings(opts, ready)
+    assert model["artifact_digest"] == digest and inference.provider(cfg) == "CPUExecutionProvider"
+    assert ready["models"][0]["artifact_digest"] != digest
+    for override, code in [({"device": "cuda"}, 503), ({"model_id": "yolo26n-ppe"}, 422)]:
+        with pytest.raises(Problem) as error:
+            settings(opts | override, ready)
+        assert error.value.status == code
+    path.write_bytes(b"changed")
+    assert engine.ready(False)["models"][0]["supported_runtimes"] == ["pytorch"]
+    with pytest.raises(Problem):
+        engine.predict(None, cfg)
+    assert engine.ready(False)["models"][0]["failed_runtime"] == "onnx"
+
+
+def test_switch_runtime_on_same_device_and_fail_closed(monkeypatch):
+    engine = Engine()
+    engine.devices = engine.onnx_devices = ["cpu"]
+    monkeypatch.setattr(engine, "valid", lambda key: True)
+    monkeypatch.setattr(engine, "_verified", lambda *_: True)
+    calls = []
+
+    def load(device):
+        calls.append(device)
+        return SimpleNamespace(predict_many=lambda images, configs: [[] for _ in images])
+
+    monkeypatch.setattr(engine, "load_onnx", load)
+    _, cfg = settings({"runtime": "onnx"}, engine.ready(False))
+    engine.loaded = (cfg["model_id"], "cpu", "pytorch")
+    engine.model = object()
+    assert engine.predict(None, cfg) == engine.predict(None, cfg) == []
+    assert calls == ["cpu"]
+    assert engine.ready(False)["models"][0]["loaded_runtime"] == "onnx"
+    with pytest.raises(Problem):
+        engine.predict_many([None, None], [cfg, dict(cfg, runtime="pytorch")])
+    assert engine.loaded is None and engine.model is None
+
+    def unavailable(device):
+        raise RuntimeError("internal provider failure")
+
+    monkeypatch.setattr(engine, "load_onnx", unavailable)
+    with pytest.raises(Problem) as failure:
+        engine.predict(None, cfg)
+    assert failure.value.code == "inference_failed"
+    assert "internal" not in failure.value.message
+
+
+def test_refuse_silent_ort_fallback(monkeypatch):
+    session = SimpleNamespace(
+        disable_fallback=lambda: None, get_providers=lambda: ["CPUExecutionProvider"]
+    )
+    fake = SimpleNamespace(
+        get_available_providers=lambda: ["CPUExecutionProvider", "CUDAExecutionProvider"],
+        InferenceSession=lambda *args, **kwargs: session,
+        SessionOptions=SimpleNamespace,
+    )
+    monkeypatch.setitem(sys.modules, "onnxruntime", fake)
+    with pytest.raises(RuntimeError, match="fallback"):
+        OnnxDetector(b"fixture", "cuda")

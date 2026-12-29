@@ -163,6 +163,7 @@ def encode(job, engine):
         stamps = []
         last_end = None
         pending = None
+        decoding = time.perf_counter()
         for i, raw in enumerate(container.decode(stream)):
             job.check()
             start = time.perf_counter()
@@ -200,7 +201,9 @@ def encode(job, engine):
             )
             flag_overlaps(frame)
             job.check()
+            drawing = time.perf_counter()
             annotated = av.VideoFrame.from_image(annotate(image, frame))
+            encoding = time.perf_counter()
             annotated.pts = stamp
             annotated.time_base = CLOCK
             packets = target.encode(annotated)
@@ -212,7 +215,13 @@ def encode(job, engine):
                 pending.duration = stamp - stamps[-2]
                 output.mux(pending)
             pending = packets[0]
+            frame["timings"].update(
+                decode_ms=(start - decoding) * 1000,
+                overlay_ms=(encoding - drawing) * 1000,
+                encode_ms=(time.perf_counter() - encoding) * 1000,
+            )
             job.append(frame, raw.pts)
+            decoding = time.perf_counter()
         if not stamps or (info["expected_frames"] and len(stamps) != info["expected_frames"]):
             raise invalid()
         if (

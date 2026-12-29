@@ -3,10 +3,30 @@ export type Ready = {
   ready: boolean
   max_live_sources: number
   available_live_slots: number
-  limits: { live_target_fps: number; live_batch: number }
+  limits: {
+    live_target_fps: number
+    live_batch: number
+    live_pytorch_sources: number
+    live_onnx_sources: number
+  }
   gpu: string | null
   defaults: Settings
-  models: { model_id: string; devices: string[]; available: boolean; reason: string | null }[]
+  models: {
+    model_id: string
+    runtime_devices: Record<string, string[]>
+    supported_runtimes: string[]
+    available: boolean
+    reason: string | null
+  }[]
+}
+
+export function runtimeName(runtime: string) {
+  return runtime === "onnx" ? "ONNX Runtime" : "PyTorch"
+}
+
+export function sourceLimit(ready?: Ready, config?: Settings) {
+  if (!ready || config?.device !== "cuda" || config.model_id !== "yolo26s-ppe") return 1
+  return config.runtime === "onnx" ? ready.limits.live_onnx_sources : ready.limits.live_pytorch_sources
 }
 export type Box = [number, number, number, number]
 export type Label = "person" | "helmet" | "vest" | "no_helmet" | "no_vest"

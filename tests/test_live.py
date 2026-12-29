@@ -196,3 +196,29 @@ def test_inference_error_releases_source(lab):
     assert error.status_code == 500 and "private data" not in error.text
     engine.predict_many = predict
     assert frame(client, path, 1).status_code == 200
+
+
+def test_onnx_admission_and_batch_isolation(lab, monkeypatch):
+    client, engine = lab
+    engine.onnx_devices = ["cuda"]
+    monkeypatch.setattr(engine, "_verified", lambda *_: True)
+    path = start(client, runtime="onnx")
+    assert client.post(LIVE, params={"runtime": "pytorch"}).json()["code"] == "incompatible_profile"
+    assert client.post(LIVE, params={"runtime": "onnx"}).json()["code"] == "source_limit"
+    result = frame(client, path).json()
+    assert result["config"]["runtime"] == "onnx"
+    assert result["queue_ms"] >= 0 and result["batch_decode_ms"] >= 0
+    assert client.delete(path).status_code == 204
+    assert start(client, runtime="pytorch") != path
+
+
+def test_onnx_capacity_requires_measured_catalog(monkeypatch):
+    engine = Detector()
+    engine.start()
+    engine.onnx_devices = ["cpu", "cuda"]
+    monkeypatch.setattr(engine, "_verified", lambda *_: True)
+    status = engine.ready(False)
+    status["gpu"] = "NVIDIA GeForce RTX 3060"
+    assert live.measured_profile(status).onnx_capacity == 4
+    status["models"][0]["runtime_digests"]["onnx"] = "unverified"
+    assert live.measured_profile(status).onnx_capacity == 1
