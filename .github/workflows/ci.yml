@@ -24,7 +24,7 @@ jobs:
       - run: python -m pip check
       - run: python -m ruff check .
       - run: python -m ruff format --check .
-      - run: python -m pytest -q
+      - run: python -m pytest -q -W error
 
   web:
     runs-on: ubuntu-latest

@@ -432,3 +432,33 @@ def test_process_restart_discards_interrupted_review(tmp_path):
         assert send(client).status_code == 403
         client.headers["X-Request-Token"] = client.post(SESSION).json()["token"]
         wait(client, start(client))
+
+
+def test_video_expiry_is_independent_per_session(app, monkeypatch):
+    client, _ = app
+    clock = time.monotonic()
+
+    class Clock:
+        @staticmethod
+        def monotonic():
+            return clock
+
+    monkeypatch.setattr(jobs, "time", Clock)
+    first = start(client)
+    wait(client, first)
+    owner = client.cookies.get(COOKIE)
+    clock += jobs.TTL - 10
+    client.cookies.clear()
+    client.headers["X-Request-Token"] = client.post(SESSION).json()["token"]
+    second = start(client)
+    wait(client, second)
+    other = client.cookies.get(COOKIE)
+    clock += 10
+    client.cookies.clear()
+    client.cookies.set(COOKIE, owner)
+    assert client.get(first).status_code == 404
+    assert client.get(first + "/media/original").status_code == 404
+    client.cookies.clear()
+    client.cookies.set(COOKIE, other)
+    assert client.get(second + "/media/annotated").status_code == 200
+    assert client.delete(SESSION).status_code == 204
