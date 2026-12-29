@@ -5,6 +5,7 @@ from io import BytesIO
 from PIL import Image, ImageOps
 from starlette.datastructures import UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
+from starlette.requests import ClientDisconnect
 
 MAX_BYTES = 10 * 1024**2
 MAX_PIXELS = 20_000_000
@@ -72,6 +73,8 @@ async def read_form(request, limit):
     )
     try:
         form = await parser.parse()
+    except ClientDisconnect:
+        raise Problem(400, "malformed_request", "Upload interrupted.") from None
     except MultiPartException as error:
         if "Too many files" in str(error):
             raise Problem(400, "multiple_files", "Upload one file at a time.") from None

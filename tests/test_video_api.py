@@ -1,3 +1,6 @@
+import multiprocessing
+import os
+import tempfile
 import time
 from fractions import Fraction
 from io import BytesIO
@@ -7,10 +10,11 @@ import av
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
+from starlette.requests import ClientDisconnect, Request
 from test_api import DETECT, LOCAL, ORIGIN, READY, SESSION, Fixture, file
 
 from safetyvision import jobs, video
-from safetyvision.api import PREFIX, create_app
+from safetyvision.api import COOKIE, PREFIX, create_app
 
 VIDEOS = PREFIX + "/videos"
 
@@ -280,3 +284,151 @@ def test_nested_track_keeps_original_evidence():
     assert frame["tracks"][0]["possible_duplicate_of"] == 5
     assert "possible_duplicate_of" not in frame["tracks"][1]
     assert frame["people_count"] == len(frame["detections"]) == 2
+
+
+@pytest.mark.parametrize("path", [DETECT, VIDEOS])
+def test_interrupted_file_upload(app, path, monkeypatch):
+    client, engine = app
+
+    async def disconnect(self):
+        yield b"--test\r\n"
+        raise ClientDisconnect()
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Request, "stream", disconnect)
+        response = client.post(
+            path, headers={"content-type": "multipart/form-data; boundary=test"}, content=b""
+        )
+    assert response.status_code == 400
+    assert response.json()["code"] == "malformed_request"
+    assert engine.calls == 0
+    assert client.post(DETECT, files=file()).status_code == 200
+
+
+def test_rejected_worker_preserves_previous_result(app, monkeypatch, caplog):
+    client, _ = app
+    previous = start(client)
+    wait(client, previous)
+    rejected = []
+    submit = jobs.ThreadPoolExecutor.submit
+
+    def refuse(self, fn, *args, **kwargs):
+        if isinstance(getattr(fn, "__self__", None), jobs.Videos):
+            rejected.append(args[0])
+            raise RuntimeError("synthetic worker detail")
+        return submit(self, fn, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(jobs.ThreadPoolExecutor, "submit", refuse)
+        response = send(client)
+    assert response.status_code == 503 and response.json()["retryable"]
+    assert "synthetic worker detail" not in response.text + caplog.text
+    assert "private.mp4" not in response.text + caplog.text
+    (job,) = rejected
+    assert job.original.closed and job.annotated.closed and job.results.closed
+    assert client.get(previous + "/media/annotated").status_code == 200
+    assert client.get(READY).json()["busy_mode"] is None
+    wait(client, start(client))
+    assert client.get(previous).status_code == 404
+
+
+def test_storage_failure_releases_partial_files(app, monkeypatch, caplog):
+    client, _ = app
+    failed = []
+
+    def fail(job, engine):
+        failed.append(job)
+        job.annotated.write(b"partial")
+        raise OSError("synthetic storage detail")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(video, "render", fail)
+        url = start(client)
+        status = wait(client, url, "failed")
+    assert status["error"]["code"] == "workspace_unavailable"
+    assert "synthetic storage detail" not in str(status) + caplog.text
+    (job,) = failed
+    assert job.original.closed and job.annotated.closed and job.results.closed
+    assert client.get(url + "/media/annotated").status_code == 409
+    wait(client, start(client))
+
+
+def test_session_clear_during_video(app, monkeypatch):
+    client, _ = app
+    entered, release = Event(), Event()
+    active = []
+
+    def pause(job, engine):
+        active.append(job)
+        entered.set()
+        release.wait(5)
+        job.check()
+
+    with monkeypatch.context() as patch:
+        patch.setattr(video, "render", pause)
+        url = start(client)
+        try:
+            assert entered.wait(3)
+            assert client.delete(SESSION).status_code == 204
+            assert client.get(url).status_code == 404
+            assert active[0].stop.is_set()
+            assert client.get(READY).json()["busy_mode"] == "video"
+        finally:
+            release.set()
+    for _ in range(100):
+        if not client.get(READY).json()["busy_mode"]:
+            break
+        time.sleep(0.02)
+    (job,) = active
+    assert job.original.closed and job.annotated.closed and job.results.closed
+    client.headers["X-Request-Token"] = client.post(SESSION).json()["token"]
+    wait(client, start(client))
+
+
+def crash_during_review(workspace, pipe):
+    # Only the spawned test process exits without running the application shutdown hooks.
+    tempfile.tempdir = str(workspace)
+    engine = Fixture()
+    entered = Event()
+    hold = Event()
+    predict = engine.predict
+
+    def pause(*args):
+        if engine.calls == 2:
+            entered.set()
+            hold.wait(10)
+        return predict(*args)
+
+    engine.predict = pause
+    with TestClient(create_app(engine, workspace), base_url=ORIGIN, headers=LOCAL) as client:
+        token = client.post(SESSION).json()["token"]
+        client.headers["X-Request-Token"] = token
+        url = start(client)
+        assert entered.wait(5)
+        assert client.get(url).json()["processed_frames"] == 2
+        pipe.send((url, client.cookies.get(COOKIE), token))
+        pipe.close()
+        os._exit(73)
+
+
+def test_process_restart_discards_interrupted_review(tmp_path):
+    context = multiprocessing.get_context("spawn")
+    reader, writer = context.Pipe(duplex=False)
+    with reader, writer:
+        child = context.Process(target=crash_during_review, args=(tmp_path, writer))
+        child.start()
+        writer.close()
+        child.join(30)
+        assert child.exitcode == 73
+        url, cookie, token = reader.recv()
+        child.close()
+    assert not list(tmp_path.iterdir())
+    with TestClient(create_app(Fixture(), tmp_path), base_url=ORIGIN, headers=LOCAL) as client:
+        client.cookies.set(COOKIE, cookie, domain="127.0.0.1", path=PREFIX)
+        client.headers["X-Request-Token"] = token
+        assert client.get(READY).json()["busy_mode"] is None
+        assert client.get(url).status_code == 404
+        assert client.get(url + "/media/annotated").status_code == 404
+        assert send(client).status_code == 403
+        client.headers["X-Request-Token"] = client.post(SESSION).json()["token"]
+        wait(client, start(client))
