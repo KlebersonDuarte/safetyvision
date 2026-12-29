@@ -18,6 +18,8 @@ TypeScript and React handle browser media, interaction and rendering. Python coo
 
 The [frozen YOLO26s evaluation](docs/holdout.md) passed 16 of 17 criteria and **failed overall**. It flagged 26 of 39 visible clothing absences in a provisional review, below the 70% target. The 105 held-out images cover five scene groups. This prototype requires human review.
 
+The [clothing conflict experiment](docs/torso-conflicts.md) compares two training continuations and five ownership policies on development data. The original model and application defaults remain unchanged.
+
 ## Current scope
 
 The [image review guide](docs/image-review.md) starts the local FastAPI service and React dashboard. Upload a JPEG or PNG, inspect evidence per person, compare two runs and export an annotated still. The browser and Swagger UI use the same local image endpoint.
