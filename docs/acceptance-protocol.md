@@ -1,0 +1,29 @@
+# Frozen internal acceptance protocol
+
+2026-12-29. Registered before reading holdout images, annotations or predictions for evaluation. The original [dataset audit](dataset.md) already recorded split sizes and class totals. This protocol fixes decisions using development evidence only. No post-test selection, threshold tuning, exclusions, augmentation or replacement of the primary candidate. A changed model needs new independent evidence.
+
+## Scope and artifacts
+
+Use the 105 test images in the [pinned Construction-PPE manifest](dataset.md) (633 boxes, 215 people). Verify the manifest, all test image and label digests, dimensions, counts, unique files and separation by group and image digest. Any integrity discrepancy blocks scoring. Include every image, including any empty or difficult frame. Report filename families and group support. Individual real or generated provenance is unknown. This internal holdout cannot certify new sites, actual camera performance or worker compliance.
+
+Freeze the application at 4de384a, using the exact digests in [the model catalog](../safetyvision/inference.py). Primary YOLO26s PPE (a603ef53c398), secondary YOLO26n PPE (afba5872472b), original YOLO26n COCO (9b09cc8bf347) for people only. No substitution based on test scores. Use FP32 PyTorch CUDA, RTX 3060, batch one, application preprocessing at 960 with rectangular padding, IoU 0.50 NMS and inclusive confidence 0.25 across classes. Use body-regions-v1, without tracking, slicing, pose, crops or masks. The earlier [ONNX experiment](runtime.md) is separate.
+
+## Decision rules
+
+Apply every gate below to the primary model using unrounded values. The weakest gate governs the outcome. Any miss means **Fail**. With no misses, any missing denominator or insufficient support means **Blocked**. Otherwise **Pass** for this local learning prototype only. Keep results separate for detection, person review and runtime. Report each failure even if other gates pass.
+
+| Gate | Required result | Development basis |
+| --- | --- | --- |
+| Detection | Five-class mAP50–95 ≥ 0.50, micro precision ≥ 0.85 and micro recall ≥ 0.75 | The 204 validation images yielded 0.552, 0.919 and 0.825 respectively. Round down to allow limited scene shift. |
+| Class recall | Person ≥ 0.90, helmet ≥ 0.75, vest ≥ 0.80, no_helmet ≥ 0.45 and no_vest ≥ 0.40 | Fixed-point validation matched 697/748, 401/485, 538/608, 132/253 and 58/119. The weak negative classes make this an exploratory floor only. |
+| Unresolved | At most 35% of all item assessments on detected people, including unmatched predictions | Validation had 381/1,444 unresolved. Count both inconclusive and not detected. Track missed people separately. |
+| Review per item | Visible absence recall ≥ 0.70, evaluable flag precision ≥ 0.80, false flags ≤ 5 per 100 visibly equipped references | The difficult validation review recovered 22/26 possible absences and had zero false flags among 198 equipped references. Allow limited deterioration. Require ≥ 5 visible absences and ≥ 10 visibly equipped references per item. Zero predictions give unavailable precision. |
+| Runtime | Primary warm full-pipeline p95 ≤ 125 ms and ≥ 10 FPS | Single-image validation detector p95 was 74.81 ms at 22.09 FPS. Allow decoding, review and scheduling overhead. This is a separate single-image target from the live profile. |
+
+## Scoring
+
+- Match same-class boxes once by descending IoU ≥ 0.50 as in [error review](error-review.md). Substitutions count as both a miss and an extra. Report class support, TP, FP, FN, precision, recall and micro totals. Use the Ultralytics validation metric for AP50 and AP50–95 in 0.05 steps on ranked detections ≥ 0.001, top 300 per image. Macro-average only supported classes. Report common person metrics for all three models. Report small-object recall with the existing projected shorter side below eight pixels at 640.
+- Before any inference, rank images with people by ascending SHA-256 of UTF-8 `sv11:<row_id>`. Take one per group, then fill to 40 images from the remaining ranked rows. Include every reference person in selected images. Use cropped views with the target person marked and no equipment labels or prediction overlay. Record helmet and high-visibility clothing independently as visibly equipped, possible visible absence or unclear. Require a visible region and clear ownership for a decisive reading. Lock these states, then associate available reference cues using family and geometry without predictions. Leave ambiguous links blank. Freeze the local ledger digest before model execution. This is a provisional, prediction-blind Codex reading. Independent human adjudication remains outstanding.
+- Match people one-to-one at IoU ≥ 0.50. Match equipment cues separately within head and torso families at the same IoU. Report wrong owner, withheld, unmatched, ambiguous and missed cases separately. For each item compute correct flags / flags on evaluable people, correct flags / all visible absences (including missed people), and false flags / all visibly equipped references × 100. Count flags on unclear or unmatched people separately. A flag is a potentially_missing state. A missed detection never establishes absence.
+- Time 105 records in manifest order after 10 warm-ups, synchronizing CUDA. Measure detector and full application path separately on the same inputs. Include decoding and review in the latter. Exclude disk reads, HTTP and rendering. Record p50/p95, throughput, process RSS and CUDA tensor allocation peaks separately. Check the detector and application thresholded boxes agree. Report repeat inputs used for warm-up and timing.
+- Archive raw data and per-person evidence locally. Publish aggregate results only. Log interrupted runs and any protocol or implementation issues. Repeat only for technical failure with the same choices. Do not adjust the model or criteria to improve reported performance.

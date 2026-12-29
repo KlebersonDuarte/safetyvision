@@ -92,3 +92,8 @@
 !scripts/runtime_lab.py
 !scripts/runtime_report.py
 !tests/test_runtime.py
+!scripts/holdout.py
+!scripts/holdout_capture.py
+!scripts/holdout_report.py
+!tests/test_holdout.py
+!scripts/holdout_report.html

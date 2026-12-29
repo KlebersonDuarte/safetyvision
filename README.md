@@ -14,6 +14,10 @@ The [ONNX Runtime comparison](docs/runtime.md) covers the exported YOLO26s detec
 
 TypeScript and React handle browser media, interaction and rendering. Python coordinates FastAPI, validation, tracking and inference. PyTorch, ONNX Runtime, OpenCV and the FFmpeg libraries used by PyAV execute native operations. Measure the bottleneck before moving another component across a language boundary.
 
+## Internal evaluation
+
+The [frozen YOLO26s evaluation](docs/holdout.md) passed 16 of 17 criteria and **failed overall**. It flagged 26 of 39 visible clothing absences in a provisional review, below the 70% target. The 105 held-out images cover five scene groups. This prototype requires human review.
+
 ## Current scope
 
 The [image review guide](docs/image-review.md) starts the local FastAPI service and React dashboard. Upload a JPEG or PNG, inspect evidence per person, compare two runs and export an annotated still. The browser and Swagger UI use the same local image endpoint.

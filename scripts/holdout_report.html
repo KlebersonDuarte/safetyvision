@@ -1,0 +1,449 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'"
+  />
+  <title>SafetyVision • Internal evaluation</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #f2f5f8;
+      color: #17354a;
+      font:
+        16px/1.5 system-ui,
+        sans-serif;
+    }
+    main,
+    header div {
+      max-width: 1190px;
+      margin: auto;
+      padding: 0 26px;
+    }
+    header {
+      background: #112f44;
+      color: white;
+      padding: 23px 0;
+    }
+    header div,
+    .line {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    header span {
+      color: #bde3e8;
+    }
+    h1,
+    h2,
+    p {
+      margin: 0;
+    }
+    h1 {
+      font-size: 30px;
+      letter-spacing: -0.8px;
+    }
+    h2 {
+      font-size: 19px;
+      margin-bottom: 6px;
+    }
+    section,
+    details {
+      background: white;
+      border: 1px solid #d5e1e8;
+      border-radius: 15px;
+      padding: 21px 24px;
+      margin-bottom: 15px;
+    }
+    main {
+      padding-top: 26px;
+      padding-bottom: 34px;
+    }
+    small,
+    p {
+      font-size: 14px;
+      color: #4d6576;
+    }
+    strong {
+      font-size: 26px;
+    }
+    select {
+      font: inherit;
+      background: white;
+      color: inherit;
+      border: 1px solid #adbdc9;
+      border-radius: 9px;
+      padding: 9px;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: 1.4fr 1fr;
+      gap: 16px;
+    }
+    .grid section {
+      min-width: 0;
+    }
+    .numbers {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      margin: 20px 0 0;
+      gap: 12px;
+    }
+    .numbers section {
+      padding: 13px 19px;
+    }
+    small,
+    strong {
+      display: block;
+    }
+    #decision {
+      font-size: 15px;
+      border-radius: 30px;
+      background: #fff1e1;
+      color: #97410b;
+      padding: 7px 17px;
+      font-weight: 700;
+    }
+    table {
+      border-collapse: collapse;
+      width: 100%;
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    th,
+    td {
+      padding: 10px 5px;
+      font-size: 14px;
+      border-bottom: 1px solid #e4edf1;
+    }
+    th {
+      font-size: 13px;
+      color: #516779;
+    }
+    td:first-child,
+    th:first-child {
+      text-align: left;
+    }
+    tr:last-child td {
+      border: 0;
+    }
+    .meter {
+      height: 13px;
+      border-radius: 4px;
+      background: #e6eef1;
+      position: relative;
+      margin: 7px 0;
+    }
+    .meter div {
+      height: 100%;
+      border-radius: 4px;
+      background: #00766c;
+    }
+    .meter:after {
+      content: "";
+      position: absolute;
+      left: 70%;
+      width: 2px;
+      top: -4px;
+      bottom: -4px;
+      background: #17354a;
+    }
+    .item {
+      margin-top: 20px;
+    }
+    .item b {
+      font-size: 16px;
+    }
+    .Fail {
+      color: #a04410;
+    }
+    .Pass {
+      color: #00766c;
+    }
+    .scroll {
+      overflow: auto;
+    }
+    summary {
+      cursor: pointer;
+      font-weight: 650;
+    }
+    .note {
+      border-left: 4px solid #b84e18;
+      padding-left: 14px;
+      margin: 17px 0;
+    }
+    [hidden] {
+      display: none !important;
+    }
+    @media (max-width: 850px) {
+      .grid {
+        display: block;
+      }
+      .numbers {
+        grid-template-columns: repeat(2, 1fr);
+      }
+      main,
+      header div {
+        padding-left: 12px;
+        padding-right: 12px;
+      }
+      section,
+      details {
+        padding: 16px;
+      }
+      h1 {
+        font-size: 24px;
+      }
+    }
+  </style>
+  <header>
+    <div>
+      <b>SafetyVision &nbsp; / &nbsp; Internal evaluation</b
+      ><span id="scope"></span>
+    </div>
+  </header>
+  <main>
+    <div class="line">
+      <h1>Held-out performance</h1>
+      <label
+        >Model &nbsp;
+        <select id="model" aria-label="Evaluation model"></select
+      ></label>
+    </div>
+    <div class="numbers" id="metrics"></div>
+    <div class="grid">
+      <section>
+        <h2>Object detection</h2>
+        <p>Confidence ≥ 0.25 · IoU ≥ 0.50 · AP uses ranked predictions</p>
+        <div class="scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Class</th>
+                <th>TP / Ref.</th>
+                <th>FP</th>
+                <th>Precision</th>
+                <th>Recall</th>
+                <th>AP50–95</th>
+              </tr>
+            </thead>
+            <tbody id="classes"></tbody>
+          </table>
+        </div>
+        <p id="errors"></p>
+      </section>
+      <section>
+        <h2>Possible absence alerts</h2>
+        <p id="sample"></p>
+        <div id="items"></div>
+      </section>
+    </div>
+    <section>
+      <div class="line">
+        <h2>Frozen decision · YOLO26s PPE</h2>
+        <span id="decision"></span>
+      </div>
+      <div class="note" id="finding"></div>
+      <p>
+        Internal prototype only. A missed detection cannot establish absence. No
+        automatic decisions about people.
+      </p>
+    </section>
+    <details>
+      <summary>Review all acceptance criteria for the primary model</summary>
+      <div class="scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Criterion</th>
+              <th>Observed</th>
+              <th>Target</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="checks"></tbody>
+        </table>
+      </div>
+    </details>
+    <details>
+      <summary>Runtime and memory for the selected model</summary>
+      <div class="scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Stage</th>
+              <th>p50 ms</th>
+              <th>p95 ms</th>
+              <th>FPS</th>
+              <th>RSS MiB</th>
+              <th>CUDA MiB</th>
+            </tr>
+          </thead>
+          <tbody id="runtime"></tbody>
+        </table>
+      </div>
+      <p>
+        RTX 3060 · batch 1 · warm FP32 inference. CUDA reports peak PyTorch
+        tensor allocations.
+      </p>
+    </details>
+    <p>
+      Prediction-blind review by Codex, pending independent human assessment.
+      Scene provenance is mixed and unverified.
+    </p>
+  </main>
+  <script>
+    const report = __REPORT__;
+    const byId = (id) => document.getElementById(id);
+    const pct = (n) => (n == null ? "N/A" : (100 * n).toFixed(2) + "%");
+    const rows = (cells) =>
+      "<tr>" +
+      cells.map((value) => "<td>" + value + "</td>").join("") +
+      "</tr>";
+    const model = byId("model");
+    byId("scope").textContent =
+      report.images +
+      " images   /   " +
+      Object.keys(report.groups).length +
+      " scene groups   /   960 px";
+    for (const key of Object.keys(report.models))
+      model.add(new Option(key.replaceAll("-", " · ").toUpperCase(), key));
+    function show() {
+      const m = report.models[model.value],
+        r = m.review;
+      byId("metrics").innerHTML = [
+        ["Precision", pct(m.precision)],
+        ["Recall", pct(m.recall)],
+        ["mAP50–95", pct(m.map50_95)],
+        ["Full pipeline", m.application.fps.toFixed(2) + " FPS"],
+      ]
+        .map(
+          ([k, v]) =>
+            "<section><small>" +
+            k +
+            "</small><strong>" +
+            v +
+            "</strong></section>",
+        )
+        .join("");
+      byId("classes").innerHTML = Object.entries(m.classes)
+        .map(([name, c]) =>
+          rows([
+            name,
+            c.tp + " / " + c.support,
+            c.fp,
+            pct(c.precision),
+            pct(c.recall),
+            pct(c.ap50_95),
+          ]),
+        )
+        .join("");
+      byId("errors").textContent =
+        m.counts.tp +
+        " matches · " +
+        m.counts.fp +
+        " extra detections · " +
+        m.counts.fn +
+        " missed objects";
+      byId("sample").textContent = r
+        ? report.sample_images +
+          " images · " +
+          (r.items.helmet.equipped +
+            r.items.helmet.visible_absences +
+            r.items.helmet.unclear) +
+          " people reviewed · 70% recall target"
+        : "Person-only baseline. PPE assessments unavailable.";
+      byId("items").innerHTML = r
+        ? Object.entries(r.items)
+            .map(([key, x]) => {
+              const name =
+                key === "helmet" ? "Helmet" : "High-visibility clothing";
+              return (
+                '<div class="item"><div class="line"><b>' +
+                name +
+                "</b><b>" +
+                x.correct_flags +
+                " / " +
+                x.visible_absences +
+                " · " +
+                pct(x.recall) +
+                '</b></div><div class="meter"><div style="width:' +
+                pct(x.recall) +
+                ";background:" +
+                (x.recall >= 0.7 ? "#00766c" : "#b84e18") +
+                '"></div></div><small>' +
+                x.false_flags +
+                " false flags / " +
+                x.equipped +
+                " equipped · " +
+                (x.flags_on_unclear + x.flags_on_unmatched) +
+                " flags outside evaluable cases</small></div>"
+              );
+            })
+            .join("") +
+          '<p class="item">All images · ' +
+          r.unresolved +
+          " / " +
+          r.assessments +
+          " unresolved (" +
+          pct(r.unresolved_rate) +
+          ")</p>"
+        : "";
+      byId("runtime").innerHTML = ["detector", "application"]
+        .map((key) => {
+          const a = m[key];
+          return rows([
+            key,
+            ...[a.p50_ms, a.p95_ms, a.fps, a.rss_mib, a.allocated_mib].map(
+              (n) => n.toFixed(2),
+            ),
+          ]);
+        })
+        .join("");
+    }
+    const checks = Object.entries(report.checks);
+    byId("decision").textContent =
+      report.verdict +
+      " · " +
+      checks.filter(([, c]) => c.status === "Pass").length +
+      " of " +
+      checks.length +
+      " passed";
+    byId("checks").innerHTML = checks
+      .map(([key, c]) => {
+        const f = (n) =>
+          n == null
+            ? "N/A"
+            : key.endsWith("per_100") || ["p95_ms", "fps"].includes(key)
+              ? n.toFixed(2)
+              : pct(n);
+        return rows([
+          key.replaceAll("_", " "),
+          f(c.value),
+          c.comparison + " " + f(c.limit),
+          '<b class="' + c.status + '">' + c.status + "</b>",
+        ]);
+      })
+      .join("");
+    const primary =
+      report.models["yolo26s-ppe"].review.items.high_visibility_clothing;
+    byId("finding").textContent =
+      "High-visibility clothing · " +
+      primary.correct_flags +
+      " of " +
+      primary.visible_absences +
+      " visible absences flagged. At least " +
+      Math.ceil(primary.visible_absences * 0.7) +
+      " required. The primary model was selected before testing.";
+    model.onchange = show;
+    show();
+  </script>
+</html>
