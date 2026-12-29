@@ -307,10 +307,18 @@ class Videos:
                     raise Problem(400, "malformed_request", "Upload interrupted.")
                 self.expire()
                 job = Job(upload, info, model, config)
-                self.clear(owner)
-                self.jobs[owner] = job
-                self.worker.submit(self.run, job)
+                try:
+                    self.worker.submit(self.run, job)
+                except RuntimeError:
+                    job.files.close()
+                    raise Problem(
+                        503, "worker_unavailable", "Video processing is unavailable. Retry shortly."
+                    ) from None
                 handed_off = True
+                previous = self.jobs.get(owner)
+                self.jobs[owner] = job
+                if previous:
+                    previous.close()
                 response.headers["Location"] = f"{request.url.path}/{job.job_id}"
                 return job.snapshot()
             except TimeoutError:

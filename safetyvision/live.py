@@ -9,6 +9,7 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Request
 from starlette.concurrency import run_in_threadpool
+from starlette.requests import ClientDisconnect
 
 from safetyvision.images import MAX_BYTES, Problem, decode
 from safetyvision.inference import ONNX_DIGEST, assessment, provider, settings
@@ -346,6 +347,8 @@ class Live:
             if isinstance(result, Problem):
                 raise result
             return result
+        except ClientDisconnect:
+            raise Problem(400, "malformed_request", "Frame transfer interrupted.") from None
         except TimeoutError:
             raise Problem(400, "malformed_request", "Frame transfer timed out.") from None
         finally:

@@ -1,8 +1,10 @@
+import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier, Event
 
 import pytest
 from fastapi.testclient import TestClient
+from starlette.requests import ClientDisconnect, Request
 from test_api import DETECT, LOCAL, ORIGIN, READY, SESSION, Fixture, file, picture
 
 from safetyvision import live
@@ -222,3 +224,51 @@ def test_onnx_capacity_requires_measured_catalog(monkeypatch):
     assert live.measured_profile(status).onnx_capacity == 4
     status["models"][0]["runtime_digests"]["onnx"] = "unverified"
     assert live.measured_profile(status).onnx_capacity == 1
+
+
+def test_interrupted_frame_keeps_sequence_and_revision(lab, monkeypatch):
+    client, engine = lab
+    path = start(client)
+
+    async def disconnect(self):
+        yield b"partial"
+        raise ClientDisconnect()
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Request, "stream", disconnect)
+        response = frame(client, path, confidence_min=0.9)
+    assert response.status_code == 400 and response.json()["revision"] == 1
+    assert engine.batches == []
+    retry = frame(client, path)
+    assert retry.status_code == 200 and retry.json()["config"]["revision"] == 1
+
+
+def test_stalled_transfer_does_not_block_other_source(lab, monkeypatch):
+    client, _ = lab
+    slow, healthy = start(client), start(client)
+    entered, release = Event(), Event()
+    original = Request.stream
+
+    async def pause(self):
+        if self.url.path == slow + "/frames":
+            entered.set()
+            assert await asyncio.to_thread(release.wait, 4)
+        async for chunk in original(self):
+            yield chunk
+
+    monkeypatch.setattr(Request, "stream", pause)
+    with ThreadPoolExecutor(1) as pool:
+        pending = pool.submit(frame, client, slow)
+        try:
+            assert entered.wait(3)
+            for seq in range(3):
+                result = frame(client, healthy, seq).json()
+                assert healthy.endswith(result["live_id"]) and result["sequence"] == seq
+            assert not pending.done()
+            assert client.delete(slow).status_code == 204
+        finally:
+            release.set()
+        assert pending.result().status_code == 404
+    replacement = start(client)
+    assert replacement != slow and frame(client, replacement).status_code == 200
+    assert frame(client, healthy, 3).status_code == 200
