@@ -11,7 +11,7 @@ import {
   Upload,
   X,
 } from "lucide-react"
-import { modelName, pct, type Settings } from "./review"
+import { modelName, runtimeName, pct, type Settings } from "./review"
 import { VideoPlayer } from "./VideoPlayer"
 import {
   active,
@@ -367,7 +367,7 @@ export function VideoReview({
           </div>
           <div>
             <Cpu />
-            {actual.device.toUpperCase()} · PyTorch
+            {actual.device.toUpperCase()} · {runtimeName(actual.runtime)}
           </div>
           <div>
             <Settings2 />

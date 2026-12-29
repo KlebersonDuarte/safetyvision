@@ -19,6 +19,8 @@ import {
 import {
   detect,
   modelName,
+  runtimeName,
+  sourceLimit,
   pct,
   preview,
   readiness,
@@ -45,6 +47,17 @@ function SettingsDialog({
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [form, set] = useState(initial)
+  const selected = ready.models.find((m) => m.model_id === form.model_id)!
+  const devices = selected.runtime_devices[form.runtime]
+  const limit = sourceLimit(ready, form)
+
+  function choose(modelId: string, runtime: string) {
+    const model = ready.models.find((m) => m.model_id === modelId)!
+    if (!model.supported_runtimes.includes(runtime)) runtime = model.supported_runtimes[0]
+    const supported = model.runtime_devices[runtime]
+    const device = supported.includes(form.device) ? form.device : ""
+    set({ ...form, model_id: modelId, runtime, device })
+  }
   useEffect(() => {
     dialog.current?.showModal()
   }, [])
@@ -67,7 +80,7 @@ function SettingsDialog({
         </div>
         <label>
           Detection model
-          <select value={form.model_id} onChange={(e) => set({ ...form, model_id: e.target.value })}>
+          <select value={form.model_id} onChange={(e) => choose(e.target.value, form.runtime)}>
             {ready.models.map((m) => (
               <option disabled={!m.available} key={m.model_id} value={m.model_id}>
                 {modelName(m.model_id)}
@@ -83,18 +96,45 @@ function SettingsDialog({
               {modelName(m.model_id)} — {m.reason}
             </small>
           ))}
+        <fieldset className="runtime">
+          <legend>Inference engine</legend>
+          <div>
+            {["pytorch", "onnx"].map((engine) => (
+              <button
+                type="button"
+                key={engine}
+                aria-pressed={form.runtime === engine}
+                disabled={!selected.supported_runtimes.includes(engine)}
+                onClick={() => choose(form.model_id, engine)}
+              >
+                {runtimeName(engine)}
+              </button>
+            ))}
+          </div>
+          {!selected.supported_runtimes.includes("onnx") && (
+            <small>
+              {selected.model_id === "yolo26s-ppe"
+                ? "ONNX requires a verified export and a compatible runtime."
+                : "ONNX is available only for the YOLO26s PPE model."}
+            </small>
+          )}
+        </fieldset>
         <label>
           Processing device
-          <select value={form.device} onChange={(e) => set({ ...form, device: e.target.value })}>
-            {ready.models
-              .find((m) => m.model_id === form.model_id)
-              ?.devices.map((device) => (
-                <option key={device} value={device}>
-                  {device === "cuda" ? ready.gpu + " · CUDA" : "CPU"}
-                </option>
-              ))}
+          <select required value={form.device} onChange={(e) => set({ ...form, device: e.target.value })}>
+            {!form.device && <option value="">Choose an available device</option>}
+            {devices.map((device) => (
+              <option key={device} value={device}>
+                {device === "cuda" ? ready.gpu + " · CUDA" : "CPU"}
+              </option>
+            ))}
           </select>
         </label>
+        {form.device && (
+          <div className="capacity-note">
+            <Cpu /> Profile limit · {limit} live {limit === 1 ? "source" : "sources"}
+          </div>
+        )}
         <label>
           <span className="row">
             Minimum confidence <b>{pct(form.confidence_min)}</b>
@@ -113,7 +153,7 @@ function SettingsDialog({
             <RotateCcw />
             Reset
           </button>
-          <button className="primary">Apply settings</button>
+          <button className="primary" disabled={!form.device}>Apply settings</button>
         </div>
       </form>
     </dialog>
@@ -403,7 +443,7 @@ function Dashboard() {
                 </div>
                 <div>
                   <Cpu />
-                  {(result?.config ?? config).device === "cuda" ? "CUDA" : "CPU"} · PyTorch
+                  {(result?.config ?? config).device === "cuda" ? "CUDA" : "CPU"} · {runtimeName((result?.config ?? config).runtime)}
                 </div>
                 <div>
                   <Settings2 />

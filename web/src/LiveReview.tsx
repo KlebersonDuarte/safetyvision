@@ -1,6 +1,6 @@
 import { useRef, useEffect, useState } from "react"
 import { Camera, MonitorPlay, Square, Play, SlidersHorizontal, Info, X, Activity } from "lucide-react"
-import { modelName, pct, persons, states, type Ready, type Settings } from "./review"
+import { modelName, runtimeName, sourceLimit, pct, persons, states, type Ready, type Settings } from "./review"
 import { empty, startFeed, type Feed } from "./live"
 import "./live.css"
 
@@ -149,8 +149,7 @@ export function LiveReview({
   const [device, select] = useState("")
   const [fps, setFps] = useState(ready?.limits?.live_target_fps ?? 5)
   const ids = useRef(0)
-  const max =
-    config?.device === "cuda" && config.model_id === "yolo26s-ppe" ? (ready?.max_live_sources ?? 1) : 1
+  const max = sourceLimit(ready, config)
   const full = !ready?.ready || feeds.length >= max
   function add(demo: boolean) {
     if (full || !config) return
@@ -188,7 +187,9 @@ export function LiveReview({
             {feeds.length} / {max} sources
           </b>
           <small>
-            {config ? modelName(config.model_id) + " · " + config.device.toUpperCase() : "Connecting"}
+            {config
+              ? [modelName(config.model_id), runtimeName(config.runtime), config.device.toUpperCase()].join(" · ")
+              : "Connecting"}
           </small>
         </div>
         <label>
@@ -251,6 +252,7 @@ export function LiveReview({
         </section>
       )}
       <div className="track-note">
+        {config?.device === "cpu" && "On CPU, try 1 FPS first and check the actual rate. "}
         The target applies to the next source. Late frames exceeded one sampling period. Dropped samples
         were skipped or replaced. Results are for human review only.
       </div>
