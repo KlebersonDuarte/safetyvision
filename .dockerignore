@@ -78,12 +78,15 @@
 !safetyvision/contracts.py
 !safetyvision/images.py
 !safetyvision/inference.py
+!safetyvision/onnx_detector.py
 !tests/test_api.py
 !safetyvision/jobs.py
 !safetyvision/video.py
 !tests/test_video_api.py
 !safetyvision/live.py
 !scripts/live_benchmark.py
+!scripts/media_profile.py
+!scripts/video_sample.py
 !tests/test_live.py
 !scripts/onnx_export.py
 !scripts/runtime_lab.py

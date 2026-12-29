@@ -33,6 +33,10 @@ class Model(TypedDict):
     artifact_digest: str
     class_map_version: str
     supported_runtimes: list[str]
+    runtime_devices: dict[str, list[str]]
+    runtime_digests: dict[str, str]
+    loaded_runtime: str | None
+    failed_runtime: str | None
     capability: Capability
     input_size: list[int]
     devices: list[str]

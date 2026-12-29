@@ -83,6 +83,8 @@ def test_review_irregular_clip_and_ranges(app):
         assert frame["presentation_us"] == row["presentation_us"]
         assert frame["tracks"][0]["track"] == 1
         assert frame["counts"] == row["counts"]
+        for stage in ("decode_ms", "overlay_ms", "encode_ms"):
+            assert frame["timings"][stage] >= 0
         assert frame["run_id"] == job["run_id"]
     assert client.get(url + "/frames/4").status_code == 404
     assert client.post(url + "/cancel").status_code == 409

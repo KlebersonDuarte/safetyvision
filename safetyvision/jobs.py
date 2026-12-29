@@ -19,7 +19,7 @@ from starlette.concurrency import run_in_threadpool
 
 from safetyvision import video
 from safetyvision.images import Problem, read_form
-from safetyvision.inference import settings
+from safetyvision.inference import provider, settings
 
 TTL = 900
 ACTIVE = {"running", "finalizing", "cancelling"}
@@ -118,7 +118,7 @@ class Job:
                 config=self.config,
                 model_version=self.model["version"],
                 artifact_digest=self.model["artifact_digest"],
-                provider=self.config["device"],
+                provider=provider(self.config),
                 tracker="local-recovery-v1",
                 codec="h264",
                 audio_exported=False,

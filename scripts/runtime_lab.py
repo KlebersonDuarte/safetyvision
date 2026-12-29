@@ -9,8 +9,9 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from safetyvision.association import ITEMS, Detection, review_frame
-from safetyvision.inference import LABELS, SIZE, Engine
+from safetyvision.association import ITEMS, review_frame
+from safetyvision.inference import LABELS, Engine
+from safetyvision.onnx_detector import OnnxDetector
 from scripts.error_review import analyze, read_frames
 from scripts.onnx_export import DIGEST, MODEL
 from scripts.pilot import checked
@@ -21,29 +22,6 @@ ROOT = Path("datasets/construction-ppe/ppe-v1")
 CUTOFF = 0.25
 
 
-def decode(output, shape, images, configs):
-    if output.ndim != 3 or output.shape[:2] != (len(images), 4 + len(LABELS)):
-        raise ValueError("Expected raw predictions with five class scores")
-    from ultralytics.utils import nms, ops
-
-    # Mirror the application's predict defaults in Ultralytics 8.4.251.
-    kept = nms.non_max_suppression(output, conf_thres=0.0, iou_thres=0.5, max_det=1000)
-    results = []
-    for rows, image, config in zip(kept, images, configs, strict=True):
-        ops.scale_boxes(shape, rows[:, :4], (image.height, image.width))
-        values = rows.cpu().numpy()
-        if not np.isfinite(values).all():
-            raise ValueError("Invalid predictions")
-        results.append(
-            [
-                Detection(LABELS[int(c)], score, (x, y, r, b))
-                for x, y, r, b, score, c in values.tolist()
-                if score >= config["confidence_min"]
-            ]
-        )
-    return results
-
-
 class OnnxEngine(Engine):
     """Isolated benchmark adapter. The application catalog stays unchanged."""
 
@@ -52,7 +30,7 @@ class OnnxEngine(Engine):
         self.folder = folder
         self.device = device
         self.provider = {"cuda": "CUDAExecutionProvider", "cpu": "CPUExecutionProvider"}[device]
-        self.session = None
+        self.detector = None
 
     def start(self):
         super().start()
@@ -64,27 +42,7 @@ class OnnxEngine(Engine):
         if meta["source"] != DIGEST or meta["labels"] != list(LABELS) or not self.valid(MODEL):
             raise ValueError("Unexpected export")
         self.digest = meta["sha256"]
-        options = ort.SessionOptions()
-        options.intra_op_num_threads = 4
-        provider_options = {"use_tf32": "0", "cudnn_conv_algo_search": "HEURISTIC"}
-        if self.device == "cuda":
-            import torch
-
-            provider_options["user_compute_stream"] = str(torch.cuda.current_stream().cuda_stream)
-        provider = (self.provider, provider_options) if self.device == "cuda" else self.provider
-        self.session = ort.InferenceSession(
-            checked(self.folder / "ppe.onnx", self.digest), options, providers=[provider]
-        )
-        self.session.disable_fallback()
-        if self.session.get_providers()[0] != self.provider:
-            raise RuntimeError("Provider fallback")
-        shape = self.session.get_outputs()[0].shape
-        if (
-            len(shape) != 3
-            or shape[-1] == 6
-            or (isinstance(shape[1], int) and shape[1] != 4 + len(LABELS))
-        ):
-            raise ValueError("Unexpected detector head")
+        self.detector = OnnxDetector(checked(self.folder / "ppe.onnx", self.digest), self.device)
         self.runtime_version = ort.__version__
 
     def ready(self, busy):
@@ -92,6 +50,8 @@ class OnnxEngine(Engine):
         model = next(m for m in status["models"] if m["model_id"] == MODEL)
         model.update(
             supported_runtimes=["onnx"],
+            runtime_devices={"onnx": [self.device]},
+            runtime_digests={"onnx": self.digest},
             devices=[self.device],
             version=self.digest[:12],
             artifact_digest=self.digest,
@@ -101,34 +61,7 @@ class OnnxEngine(Engine):
         return status
 
     def predict_many(self, images, configs):
-        import torch
-        from ultralytics.data.augment import LetterBox
-
-        if any(
-            (c["runtime"], c["device"], c["model_id"]) != ("onnx", self.device, MODEL)
-            for c in configs
-        ):
-            raise ValueError("Incompatible experiment")
-        resize = LetterBox((SIZE, SIZE), auto=len({im.size for im in images}) == 1, stride=32)
-        pixels = np.stack([resize(image=np.asarray(im)) for im in images])
-        tensor = torch.from_numpy(pixels).to(self.device).permute(0, 3, 1, 2).contiguous().float()
-        tensor.div_(255)
-        if self.device == "cuda":
-            # Bind both GPU buffers on the same stream. The graph has three detection scales.
-            h, w = tensor.shape[2:]
-            anchors = sum((h // stride) * (w // stride) for stride in (8, 16, 32))
-            output = tensor.new_empty((len(images), 4 + len(LABELS), anchors))
-            binding = self.session.io_binding()
-            binding.bind_input(
-                "images", "cuda", 0, np.float32, tuple(tensor.shape), tensor.data_ptr()
-            )
-            binding.bind_output(
-                "output0", "cuda", 0, np.float32, tuple(output.shape), output.data_ptr()
-            )
-            self.session.run_with_iobinding(binding)
-        else:
-            output = torch.from_numpy(self.session.run(None, {"images": tensor.numpy()})[0])
-        return decode(output, tensor.shape[2:], images, configs)
+        return self.detector.predict_many(images, configs)
 
 
 def frame_record(image, detections):

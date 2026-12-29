@@ -1,4 +1,4 @@
-"""Offline, single-model PyTorch adapter and image review pipeline."""
+"""Offline, single-model runtime selector and image review pipeline."""
 
 import hashlib
 import math
@@ -34,6 +34,17 @@ CATALOG = {
 }
 
 
+PPE = "yolo26s-ppe"
+ONNX_PATH = "runs/onnx-02/ppe.onnx"
+ONNX_DIGEST = "a87690e7119e345d39bc63a81a7d4b1c1fd3c440acb63d424b18415c19b8c0fd"
+
+
+def provider(config):
+    if config["runtime"] == "onnx":
+        return "CUDAExecutionProvider" if config["device"] == "cuda" else "CPUExecutionProvider"
+    return config["device"]
+
+
 def settings(options, ready):
     selection = dict(ready["defaults"], **options)
     try:
@@ -49,7 +60,10 @@ def settings(options, ready):
         raise Problem(422, "invalid_settings", "Select a runtime supported by this model.")
     if not model["available"]:
         raise Problem(503, "model_unavailable", model["reason"])
-    if selection["device"] not in model["devices"]:
+    runtime = selection["runtime"]
+    digest = model["runtime_digests"][runtime]
+    model = dict(model, artifact_digest=digest, version=digest[:12])
+    if selection["device"] not in model["runtime_devices"][runtime]:
         raise Problem(
             503, "device_unavailable", "This device is unavailable. Select a listed device."
         )
@@ -70,6 +84,7 @@ class Engine:
         self.failed = None
         self.checked = {}
         self.devices = []
+        self.onnx_devices = []
         self.gpu = None
         self.version = None
 
@@ -88,8 +103,24 @@ class Engine:
         except (ImportError, RuntimeError, OSError):
             return
 
+        try:
+            import onnxruntime as ort
+
+            providers = ort.get_available_providers()
+            self.onnx_devices = [
+                device
+                for device in self.devices
+                if provider(dict(runtime="onnx", device=device)) in providers
+            ]
+        except (ImportError, RuntimeError, OSError):
+            self.onnx_devices = []
+
     def valid(self, key):
         relative, digest, _ = CATALOG[key]
+        return self._verified(relative, digest)
+
+    def _verified(self, relative, digest):
+        key = (relative, digest)
         path = self.root / relative
         try:
             stat = path.stat()
@@ -111,6 +142,16 @@ class Engine:
             reason = "Local weights are missing or do not match the verified model."
             if not self.devices:
                 reason = "PyTorch is unavailable. Start the local inference container."
+            devices = {"pytorch": self.devices if available else []}
+            digests = {"pytorch": digest}
+            if (
+                key == PPE
+                and available
+                and self.onnx_devices
+                and self._verified(ONNX_PATH, ONNX_DIGEST)
+            ):
+                devices["onnx"] = self.onnx_devices
+                digests["onnx"] = ONNX_DIGEST
             models.append(
                 dict(
                     model_id=key,
@@ -121,7 +162,11 @@ class Engine:
                     available=available,
                     reason=None if available else reason,
                     devices=self.devices if available else [],
-                    supported_runtimes=["pytorch"],
+                    supported_runtimes=list(devices),
+                    runtime_devices=devices,
+                    runtime_digests=digests,
+                    loaded_runtime=loaded[2] if loaded and loaded[0] == key else None,
+                    failed_runtime=failed[2] if failed and failed[0] == key else None,
                     loaded_device=loaded[1] if loaded and loaded[0] == key else None,
                     failed_device=failed[1] if failed and failed[0] == key else None,
                     input_size=[SIZE, SIZE],
@@ -154,56 +199,78 @@ class Engine:
             torch_version=self.version,
         )
 
+    def load_onnx(self, device):
+        from safetyvision.onnx_detector import OnnxDetector
+
+        data = (self.root / ONNX_PATH).read_bytes()
+        if hashlib.sha256(data).hexdigest() != ONNX_DIGEST:
+            raise ValueError("Invalid ONNX artifact")
+        return OnnxDetector(data, device)
+
     def predict(self, image, config):
         return self.predict_many([image], [config])[0]
 
     def predict_many(self, images, configs):
         config = configs[0]
         key, device = config["model_id"], config["device"]
+        runtime = config["runtime"]
+        identity = (key, device, runtime)
         baseline = CATALOG[key][2] == "person_only"
         try:
-            if self.loaded != (key, device):
+            if len(images) != len(configs) or any(
+                (c["model_id"], c["device"], c["runtime"]) != identity for c in configs
+            ):
+                raise ValueError("Incompatible batch")
+            if self.loaded != identity:
                 self.loaded = self.model = None
                 if not self.valid(key):
                     raise ValueError("Invalid artifact")
-                model = self.factory(str(self.root / CATALOG[key][0]))
-                expected = {0: "person"} if baseline else dict(enumerate(LABELS))
-                if model.task != "detect" or any(
-                    model.names.get(i) != v for i, v in expected.items()
-                ):
-                    raise ValueError("Unexpected model")
-                self.model = model
-            results = self.model.predict(
-                [np.asarray(image)[:, :, ::-1].copy() for image in images],
-                imgsz=SIZE,
-                conf=0.0,
-                classes=[0] if baseline else None,
-                device="cuda:0" if device == "cuda" else "cpu",
-                save=False,
-                verbose=False,
-            )
-            if self.model.predictor.device.type != device:
-                raise ValueError("Unexpected provider")
-            detections = [
-                [
-                    association.Detection(LABELS[int(c)], score, (x, y, r, b))
-                    for x, y, r, b, score, c in result.boxes.data.cpu().tolist()
-                    if score >= applied["confidence_min"]
+                if runtime == "onnx" and key == PPE and device in self.onnx_devices:
+                    self.model = self.load_onnx(device)
+                elif runtime == "pytorch":
+                    model = self.factory(str(self.root / CATALOG[key][0]))
+                    expected = {0: "person"} if baseline else dict(enumerate(LABELS))
+                    if model.task != "detect" or any(
+                        model.names.get(i) != v for i, v in expected.items()
+                    ):
+                        raise ValueError("Unexpected model")
+                    self.model = model
+                else:
+                    raise ValueError("Unexpected runtime")
+            if runtime == "onnx":
+                detections = self.model.predict_many(images, configs)
+            else:
+                results = self.model.predict(
+                    [np.asarray(image)[:, :, ::-1].copy() for image in images],
+                    imgsz=SIZE,
+                    conf=0.0,
+                    classes=[0] if baseline else None,
+                    device="cuda:0" if device == "cuda" else "cpu",
+                    save=False,
+                    verbose=False,
+                )
+                if self.model.predictor.device.type != device:
+                    raise ValueError("Unexpected provider")
+                detections = [
+                    [
+                        association.Detection(LABELS[int(c)], score, (x, y, r, b))
+                        for x, y, r, b, score, c in result.boxes.data.cpu().tolist()
+                        if score >= applied["confidence_min"]
+                    ]
+                    for result, applied in zip(results, configs, strict=True)
                 ]
-                for result, applied in zip(results, configs, strict=True)
-            ]
-            self.loaded = (key, device)
+            self.loaded = identity
             self.failed = None
             return detections
         except Exception:
-            self.failed = (key, device)
+            self.failed = identity
             self.loaded = self.model = None
             raise Problem(
                 500, "inference_failed", "The model could not run. Retry or change device."
             ) from None
         finally:
             # Ultralytics caches the last image and result on the reusable predictor.
-            if self.model is not None and self.model.predictor is not None:
+            if runtime == "pytorch" and self.model is not None and self.model.predictor is not None:
                 predictor = self.model.predictor
                 predictor.dataset = predictor.batch = predictor.results = predictor.plotted_img = (
                     None
@@ -227,7 +294,7 @@ def analyze(engine, data, mime, options):
         model_version=model["version"],
         artifact_digest=model["artifact_digest"],
         class_map_version=model["class_map_version"],
-        provider=config["device"],
+        provider=provider(config),
         media=dict(
             kind="image", format=kind, display_width_px=image.width, display_height_px=image.height
         ),

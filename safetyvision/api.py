@@ -37,7 +37,7 @@ FORM = {
                             "default": "yolo26s-ppe",
                             "description": "Local model ID from readiness",
                         },
-                        "runtime": {"type": "string", "enum": ["pytorch"]},
+                        "runtime": {"type": "string", "enum": ["pytorch", "onnx"]},
                         "device": {"type": "string", "enum": ["cpu", "cuda"]},
                         "confidence_min": {
                             "type": "number",

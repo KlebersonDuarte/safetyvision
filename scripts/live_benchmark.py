@@ -45,7 +45,9 @@ def sample(client, headers, uid, source, image, sequence, stamp):
     buf = BytesIO()
     photo.save(buf, "JPEG", quality=85)
     params = urlencode(dict(sequence=sequence, capture_us=stamp, revision=1))
+    sent = now()
     data = request(client, "POST", f"live/{uid}/frames?{params}", headers, buf.getvalue())
+    received = now()
     frame = data["frame"]
     if (data["live_id"], data["sequence"], data["capture_us"], frame["run_id"]) != (
         uid,
@@ -56,15 +58,30 @@ def sample(client, headers, uid, source, image, sequence, stamp):
         raise ValueError("Mismatched result")
     frame["tracks"] = []
     annotate(photo, frame)
-    return now() - start, data["batch_size"], frame["timings"]["inference_ms"]
+    end = now()
+    timings = frame["timings"]
+    return (
+        (end - start) * 1000,
+        data["batch_size"],
+        timings["inference_ms"],
+        (sent - start) * 1000,
+        data["queue_ms"],
+        data["batch_decode_ms"],
+        timings["postprocess_ms"],
+        (end - received) * 1000,
+        (received - sent) * 1000 - data["service_ms"],
+    )
 
 
-def producer(port, image, index, fps, duration, barrier):
+def producer(port, image, index, fps, duration, barrier, runtime):
     client = HTTPConnection("127.0.0.1", port, timeout=60)
     headers = {"X-SafetyVision": "local", "Content-Type": "image/jpeg"}
     request(client, "POST", "session", headers)
     uid = request(
-        client, "POST", "live?device=cuda&model_id=yolo26s-ppe&target_fps=" + str(fps), headers
+        client,
+        "POST",
+        f"live?device=cuda&model_id=yolo26s-ppe&target_fps={fps}&runtime={runtime}",
+        headers,
     )["live_id"]
     try:
         barrier.wait(60)
@@ -79,11 +96,11 @@ def producer(port, image, index, fps, duration, barrier):
             tick = max(tick, int((now() - origin) * fps))
             if tick >= duration * fps:
                 break
-            elapsed, batch, inference = sample(
+            elapsed, *stages = sample(
                 client, headers, uid, index, image, 5 + tick, 100 + round(tick * 1e6 / fps)
             )
             age = now() - origin - tick / fps
-            samples.append((elapsed * 1000, age * 1000, batch, inference))
+            samples.append((elapsed, age * 1000, *stages))
             tick += 1
         elapsed = max(duration, now() - origin)
         return dict(samples=samples, seconds=elapsed, missed=duration * fps - len(samples))
@@ -125,6 +142,21 @@ def summarize(rows, n, fps, duration, batch):
         p95=percentile(samples[:, 0], 95),
         age95=percentile(samples[:, 1], 95),
         inference95=percentile(samples[:, 3], 95),
+        stage_ms={
+            name: dict(p50=percentile(samples[:, i], 50), p95=percentile(samples[:, i], 95))
+            for i, name in enumerate(
+                (
+                    "inference",
+                    "capture_jpeg",
+                    "queue",
+                    "batch_decode",
+                    "assessment",
+                    "overlay",
+                    "http_overhead",
+                ),
+                start=3,
+            )
+        },
         mean_batch=round(float(samples[:, 2].mean()), 2),
         replaced=sum(s["replaced"] for s in per),
         deadlines=sum(s["deadlines"] for s in per),
@@ -133,7 +165,7 @@ def summarize(rows, n, fps, duration, batch):
     )
 
 
-def measure(port, images, n, fps, duration, batch):
+def measure(port, images, n, fps, duration, batch, runtime):
     process = psutil.Process()
     readings = []
     start = threading.Event()
@@ -150,7 +182,8 @@ def measure(port, images, n, fps, duration, batch):
     barrier = threading.Barrier(n, action=ready)
     with ThreadPoolExecutor(n) as pool:
         workers = [
-            pool.submit(producer, port, images[i], i, fps, duration, barrier) for i in range(n)
+            pool.submit(producer, port, images[i], i, fps, duration, barrier, runtime)
+            for i in range(n)
         ]
         while not all(f.done() for f in workers):
             time.sleep(0.25)
@@ -191,7 +224,12 @@ def main():
     parser.add_argument("--batches", type=int, nargs="+", default=[1, 4])
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--onnx", type=Path, help="Directory with the local verified export")
+    parser.add_argument(
+        "--runtime", choices=["pytorch", "onnx"], help="Use the application catalog"
+    )
     args = parser.parse_args()
+    if args.runtime and args.onnx:
+        parser.error("Select a catalog runtime or a separate export folder")
     if args.seconds < 1 or not all(1 <= n <= 8 for n in args.sources + args.batches):
         parser.error("Choose a positive duration and one to eight sources or batch entries.")
     if not all(1 <= fps <= 30 for fps in args.rates):
@@ -209,7 +247,7 @@ def main():
         from scripts.runtime_lab import OnnxEngine
 
         engine = OnnxEngine(args.onnx, "cuda")
-    log["runtime"] = "onnx" if args.onnx else "pytorch"
+    log["runtime"] = "onnx" if args.onnx else (args.runtime or "pytorch")
     with subprocess.Popen(
         [
             "nvidia-smi",
@@ -225,7 +263,9 @@ def main():
         monitor_thread.start()
         try:
             for batch in args.batches:
-                app = create_app(engine, live_profile=Profile(8, batch, max(args.rates)))
+                app = create_app(
+                    engine, live_profile=Profile(8, batch, max(args.rates), onnx_capacity=8)
+                )
                 with socket.socket() as sock:
                     sock.bind(("127.0.0.1", 0))
                     port = sock.getsockname()[1]
@@ -244,11 +284,17 @@ def main():
                         for fps in args.rates:
                             for n in args.sources:
                                 torch.cuda.empty_cache()
-                                row = measure(port, images, n, fps, args.seconds, batch)
-                                if args.onnx:
+                                row = measure(
+                                    port, images, n, fps, args.seconds, batch, log["runtime"]
+                                )
+                                if log["runtime"] == "onnx":
                                     # The PyTorch allocator cannot measure ORT allocations.
                                     row["allocated"] = row["reserved"] = None
-                                    log.update(provider=engine.provider, sha256=engine.digest)
+                                    descriptor = engine.ready(True)["models"][0]
+                                    log.update(
+                                        provider="CUDAExecutionProvider",
+                                        sha256=descriptor["runtime_digests"]["onnx"],
+                                    )
                                 log["rows"].append(row)
                                 args.output.write_text(json.dumps(log, indent=2))
                                 print({k: v for k, v in row.items() if k != "feeds"}, flush=True)
