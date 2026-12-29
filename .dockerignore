@@ -85,3 +85,7 @@
 !safetyvision/live.py
 !scripts/live_benchmark.py
 !tests/test_live.py
+!scripts/onnx_export.py
+!scripts/runtime_lab.py
+!scripts/runtime_report.py
+!tests/test_runtime.py

@@ -190,6 +190,7 @@ def main():
     parser.add_argument("--rates", type=int, nargs="+", default=[5])
     parser.add_argument("--batches", type=int, nargs="+", default=[1, 4])
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--onnx", type=Path, help="Directory with the local verified export")
     args = parser.parse_args()
     if args.seconds < 1 or not all(1 <= n <= 8 for n in args.sources + args.batches):
         parser.error("Choose a positive duration and one to eight sources or batch entries.")
@@ -204,6 +205,11 @@ def main():
         ]
     engine = Engine()
     log = dict(gpu=torch.cuda.get_device_name(0), torch=str(torch.__version__), rows=[])
+    if args.onnx:
+        from scripts.runtime_lab import OnnxEngine
+
+        engine = OnnxEngine(args.onnx, "cuda")
+    log["runtime"] = "onnx" if args.onnx else "pytorch"
     with subprocess.Popen(
         [
             "nvidia-smi",
@@ -239,6 +245,10 @@ def main():
                             for n in args.sources:
                                 torch.cuda.empty_cache()
                                 row = measure(port, images, n, fps, args.seconds, batch)
+                                if args.onnx:
+                                    # The PyTorch allocator cannot measure ORT allocations.
+                                    row["allocated"] = row["reserved"] = None
+                                    log.update(provider=engine.provider, sha256=engine.digest)
                                 log["rows"].append(row)
                                 args.output.write_text(json.dumps(log, indent=2))
                                 print({k: v for k, v in row.items() if k != "feeds"}, flush=True)

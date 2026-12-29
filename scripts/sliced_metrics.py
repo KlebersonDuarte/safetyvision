@@ -13,13 +13,13 @@ from scripts.validation_predictions import PILOT_SHA
 from scripts.verify_ppe import MANIFEST_SHA
 
 
-def average_precision(root, record, method):
+def average_precision(root, record, method, *, expected_sha=PILOT_SHA):
     import torch
     from ultralytics.models.yolo.detect.val import DetectionValidator
     from ultralytics.utils.metrics import DetMetrics
 
-    if record["weights"] != PILOT_SHA or record["manifest"] != MANIFEST_SHA:
-        raise ValueError("Unexpected pilot artifacts")
+    if record["weights"] != expected_sha or record["manifest"] != MANIFEST_SHA:
+        raise ValueError("Unexpected validation artifacts")
     metrics = DetMetrics(names=dict(enumerate(NAMES)))
     validator = DetectionValidator(save_dir=Path("/tmp/sahi-metrics"), args={"plots": False})
     for row in map(json.loads, checked(root / "manifest.jsonl", MANIFEST_SHA).splitlines()):

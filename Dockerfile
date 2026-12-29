@@ -34,4 +34,9 @@ USER root
 RUN python -m pip install --only-binary=:all: lap==0.5.14 trackeval==1.3.0 && python -m pip check
 USER 10001:10001
 
+FROM runtime AS parity
+USER root
+RUN python -m pip install --only-binary=:all: onnx==1.24.0 onnxruntime-gpu==1.32.0 && python -m pip check
+USER 10001:10001
+
 FROM runtime AS default
