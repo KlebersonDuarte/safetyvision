@@ -97,3 +97,6 @@
 !scripts/holdout_report.py
 !tests/test_holdout.py
 !scripts/holdout_report.html
+!scripts/torso_training.py
+!scripts/torso_comparison.py
+!tests/test_torso_comparison.py
