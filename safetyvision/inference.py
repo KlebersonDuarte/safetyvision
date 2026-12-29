@@ -40,15 +40,13 @@ def settings(options, ready):
         score = float(selection["confidence_min"])
     except (ValueError, TypeError):
         score = math.nan
-    if (
-        not 0 <= score <= 1
-        or selection["runtime"] != "pytorch"
-        or selection["device"] not in ("cpu", "cuda")
-    ):
+    if not 0 <= score <= 1 or selection["device"] not in ("cpu", "cuda"):
         raise Problem(422, "invalid_settings", "Check the confidence, runtime and device.")
     model = next((m for m in ready["models"] if m["model_id"] == selection["model_id"]), None)
     if not model:
         raise Problem(422, "invalid_settings", "Select a model from the local catalog.")
+    if selection["runtime"] not in model["supported_runtimes"]:
+        raise Problem(422, "invalid_settings", "Select a runtime supported by this model.")
     if not model["available"]:
         raise Problem(503, "model_unavailable", model["reason"])
     if selection["device"] not in model["devices"]:

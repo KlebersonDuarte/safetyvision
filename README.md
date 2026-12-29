@@ -6,6 +6,14 @@ A missing detection cannot establish that equipment is absent. The project exclu
 
 Keep private media, datasets, model weights, credentials and experiment outputs outside source control.
 
+## Hardware and implementation
+
+The local dashboard can run on **CPU without a GPU**. In the [startup guide](docs/image-review.md), omit `--gpus all` for CPU execution. The same Linux image includes the CUDA libraries and still requires the verified local weights. The GPU check below is specific to NVIDIA CUDA.
+
+The [ONNX Runtime comparison](docs/runtime.md) covers the exported YOLO26s detector, CPU and RTX 3060 validation, latency, memory and simulated streams. ONNX runs in the isolated benchmark. The dashboard uses PyTorch. Other GPU backends require compatible builds and hardware tests. Keep the service on loopback.
+
+TypeScript and React handle browser media, interaction and rendering. Python coordinates FastAPI, validation, tracking and inference. PyTorch, ONNX Runtime, OpenCV and the FFmpeg libraries used by PyAV execute native operations. Measure the bottleneck before moving another component across a language boundary.
+
 ## Current scope
 
 The [image review guide](docs/image-review.md) starts the local FastAPI service and React dashboard. Upload a JPEG or PNG, inspect evidence per person, compare two runs and export an annotated still. The browser and Swagger UI use the same local image endpoint.
@@ -61,7 +69,7 @@ npm.cmd --prefix web test
 
 The web test uses an installed Chrome browser and a simulated service. The media tests encode and decode four synthetic frames with irregular timestamps, check order and verify rejection of a corrupted MP4. They run entirely in memory.
 
-## GPU check
+## Optional NVIDIA CUDA check
 
 Use a compatible NVIDIA driver and Docker with Linux GPU support. The initial build downloads several gigabytes of dependencies. The checks run offline without host file mounts.
 
