@@ -112,3 +112,5 @@
 !tests/test_torso_decisions.py
 !scripts/clothing_sample.py
 !scripts/clothing_capture.py
+!scripts/clothing_score.py
+!tests/test_clothing_check.py
