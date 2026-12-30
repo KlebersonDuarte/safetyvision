@@ -16,6 +16,8 @@ TypeScript and React handle browser media, interaction and rendering. Python coo
 
 ## Internal evaluation
 
+The [selective torso review](docs/torso-crops.md) recovered three more visible garments with split detectors on CHVG. Requiring confirmation lost 21 of 48 correct provisional flags. The exploratory suggestion rule leaves alerts unchanged and needs separate validation.
+
 The [person detector comparison](docs/person-detectors.md) covers 300 development images. Using a separate generalist to locate people increased CHVG person recall from 48.51% to 89.93%. Provisional clothing alerts fell from 15/25 to 14/25. The application still uses the fine-tuned detector.
 
 The [frozen YOLO26s evaluation](docs/holdout.md) passed 16 of 17 criteria and **failed overall**. It flagged 26 of 39 visible clothing absences in a provisional review, below the 70% target. The 105 held-out images cover five scene groups. This prototype requires human review.
