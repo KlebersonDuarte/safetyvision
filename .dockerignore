@@ -107,3 +107,6 @@
 !scripts/people_benchmark.py
 !scripts/people_report.py
 !tests/test_people.py
+!scripts/torso_crops.py
+!scripts/torso_decisions.py
+!tests/test_torso_decisions.py
