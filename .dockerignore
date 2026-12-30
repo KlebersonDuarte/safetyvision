@@ -103,3 +103,7 @@
 !scripts/external_sample.py
 !scripts/external_review.py
 !tests/test_external_review.py
+!scripts/people_sample.py
+!scripts/people_benchmark.py
+!scripts/people_report.py
+!tests/test_people.py

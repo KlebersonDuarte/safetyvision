@@ -59,7 +59,7 @@ def similar(pair, previous):
     return any((a ^ b).bit_count() <= 12 for a in pair for b in previous)
 
 
-def select(archive, prior):
+def select(archive, prior, *, count=COUNT):
     names = [
         n
         for n in archive.namelist()
@@ -96,7 +96,7 @@ def select(archive, prior):
             hashes.add(pair[0])
             seen.add(digest)
             selected.append(dict(row_id=len(selected) + 1, member=member, sha=digest, **ann))
-            if len(selected) == COUNT:
+            if len(selected) == count:
                 return dict(source=SOURCE_SHA, manifest=MANIFEST_SHA, screen=stats, rows=selected)
     raise ValueError("Incomplete external sample")
 
