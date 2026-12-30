@@ -16,6 +16,8 @@ TypeScript and React handle browser media, interaction and rendering. Python coo
 
 ## Internal evaluation
 
+The [reserved clothing check](docs/clothing-check.md) evaluated 64 additional CHVG images. The candidate flagged 24/64 provisional clothing absences. Human review remains necessary. Running inference requires the separately trained PPE weights. They are not included in a Git clone.
+
 The [selective torso review](docs/torso-crops.md) recovered three more visible garments with split detectors on CHVG. Requiring confirmation lost 21 of 48 correct provisional flags. The exploratory suggestion rule leaves alerts unchanged and needs separate validation.
 
 The [person detector comparison](docs/person-detectors.md) covers 300 development images. Using a separate generalist to locate people increased CHVG person recall from 48.51% to 89.93%. Provisional clothing alerts fell from 15/25 to 14/25. The application still uses the fine-tuned detector.
