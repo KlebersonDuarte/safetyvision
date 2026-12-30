@@ -5,7 +5,7 @@ import json
 from collections import Counter
 from pathlib import Path
 
-from safetyvision.association import POLICY, coverage, eligible, visibility
+from safetyvision.association import POLICY, body_region, coverage, eligible, visibility
 from safetyvision.images import decode
 from scripts.association_report import align
 from scripts.error_review import detection
@@ -18,7 +18,7 @@ from scripts.pilot import checked
 from scripts.torso_crops import ABSENT, ARMS, CONFIG, EXTRA_SHA, SOURCE, original, targets
 
 CROP_SHA = "8ead1f659f468d99bb0fd1e709f40d7c3574ddb4e55560f5917bbd471275067b"
-POLICIES = ("baseline", "recover", "confirm")
+POLICIES = ("baseline", "recover", "confirm", "advisory")
 
 
 def project(crop):
@@ -53,11 +53,22 @@ def inspect_crop(image, frame, pid, crop):
     return evidence
 
 
-def decide(state, cues, policy):
+def head_risk(person, crop):
+    """Post-hoc screen for a vest cut by the crop top or centered on the head."""
+    head = body_region(person, "helmet")
+    return any(
+        k == 2 and (box[1] <= crop["rect"][1] + POLICY["edge_px"] or eligible(box, head))
+        for k, box in project(crop)
+    )
+
+
+def decide(state, cues, policy, *, risk=False):
     """Never generate a new absence. A contradictory view can only defer a flag."""
     if policy not in POLICIES:
         raise ValueError("Invalid policy")
     if policy == "baseline" or cues is None:
+        return state
+    if policy == "advisory" and (risk or state != "not_detected"):
         return state
     if state == "not_detected" and cues == {"vest"}:
         return "detected"
@@ -77,9 +88,11 @@ def review(image, frame, crops):
         state = p[CLOTHING]["state"]
         crop = crops.get(str(pid))
         cues = inspect_crop(image, frame, pid, crop) if crop else None
+        risk = bool(crop and head_risk(frame["boxes"][pid][2:], crop))
         decisions[pid] = dict(
+            head_risk=risk,
             cues=sorted(cues) if cues is not None else None,
-            **{policy: decide(state, cues, policy) for policy in POLICIES},
+            **{policy: decide(state, cues, policy, risk=risk) for policy in POLICIES},
         )
     return decisions
 
@@ -136,7 +149,7 @@ def compare(rows, refs, grouped, frames, measured):
         if sample["crops"]:
             times.append(sample["ms"])
         for pid, decision in decisions.items():
-            if decision["baseline"] != decision["confirm"]:
+            if any(decision[p] != decision["baseline"] for p in POLICIES):
                 changes.append(dict(row=idx, pid=pid, **decision))
         if idx not in grouped:
             continue

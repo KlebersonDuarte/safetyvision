@@ -2,7 +2,15 @@ import pytest
 from PIL import Image
 
 from scripts.torso_crops import ABSENT, CLOTHING, predict, targets
-from scripts.torso_decisions import POLICIES, decide, inspect_crop, project, review, score
+from scripts.torso_decisions import (
+    POLICIES,
+    decide,
+    head_risk,
+    inspect_crop,
+    project,
+    review,
+    score,
+)
 
 
 def frame(state="not_detected", signal="no_cue"):
@@ -95,3 +103,29 @@ def test_metrics_keep_unmatched_uncertain_and_wrong_presence_separate():
     assert result["precision"] == 0.5
     assert result["recall"] == 1 / 3
     assert score([], "baseline", 0)["precision"] is None
+
+
+@pytest.mark.parametrize(
+    ("box", "risk"),
+    [([5, 0, 80, 80], True), ([5, 5, 80, 20], True), ([5, 20, 80, 80], False)],
+)
+def test_advisory_checks_crop_top_and_head_center_without_changing_flags(box, risk):
+    crop = dict(rect=[10, 10, 100, 100], boxes=[[*box, 0.7, 2]])
+    assert head_risk((10, 0, 100, 110), crop) is risk
+    expected = "not_detected" if risk else "detected"
+    assert decide("not_detected", {"vest"}, "advisory", risk=risk) == expected
+    assert decide(ABSENT, {"vest"}, "advisory", risk=risk) == ABSENT
+
+
+def test_positive_crop_requires_detail_and_unique_ownership():
+    image = Image.new("L", (100, 100))
+    image.putdata([255 * (i % 2) for i in range(10000)])
+    crops = {"0": dict(rect=[0, 3, 82, 87], boxes=[[20, 30, 60, 70, 0.81, 2]])}
+    result = review(image, frame(), crops)[0]
+    assert result["cues"] == ["vest"]
+    assert result["baseline"] == "not_detected"
+    assert result["advisory"] == "detected"
+    crops["0"]["boxes"].append([20, 30, 60, 70, 0.91, 4])
+    result = review(image, frame(), crops)[0]
+    assert result["advisory"] == "not_detected"
+    assert result["recover"] == "not_detected"
