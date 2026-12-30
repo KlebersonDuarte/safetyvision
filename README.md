@@ -20,6 +20,8 @@ The [frozen YOLO26s evaluation](docs/holdout.md) passed 16 of 17 criteria and **
 
 The [clothing conflict experiment](docs/torso-conflicts.md) compares two training continuations and five ownership policies on development data. The original model and application defaults remain unchanged.
 
+The [external clothing review](docs/external-results.md) recovered 11 of 45 provisional absences across 48 CHVG images. Person matching accounted for 27 of the 34 misses. The original policy remains in use.
+
 ## Current scope
 
 The [image review guide](docs/image-review.md) starts the local FastAPI service and React dashboard. Upload a JPEG or PNG, inspect evidence per person, compare two runs and export an annotated still. The browser and Swagger UI use the same local image endpoint.
