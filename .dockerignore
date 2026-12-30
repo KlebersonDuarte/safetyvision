@@ -114,3 +114,6 @@
 !scripts/clothing_capture.py
 !scripts/clothing_score.py
 !tests/test_clothing_check.py
+!scripts/install_models.py
+!tests/test_install_models.py
+!safetyvision/model_files.py
