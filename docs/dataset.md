@@ -1,6 +1,6 @@
 # Construction-PPE · local dataset v1
 
-**Source** — [Ultralytics Construction-PPE Dataset](https://docs.ultralytics.com/datasets/detect/construction-ppe/), Ultralytics team, November 2026. Images and annotations are licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The project redistributes no images, annotations or model weights. The prepared copy retains original JPEG bytes, filters and renumbers labels, clips rounding errors and reassigns splits by reviewed scene groups. Its LICENSE.txt and NOTICE.txt travel with the prepared copy.
+**Source** — [Ultralytics Construction-PPE Dataset](https://docs.ultralytics.com/datasets/detect/construction-ppe/), Ultralytics team, November 2026. Images and annotations are licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The [model release](release.md) ships trained weights separately. No dataset images or annotations are distributed. The prepared copy retains original JPEG bytes, filters and renumbers labels, clips rounding errors and reassigns splits by reviewed scene groups. Its LICENSE.txt and NOTICE.txt travel with the prepared copy.
 
 ## Reproduce on Windows
 

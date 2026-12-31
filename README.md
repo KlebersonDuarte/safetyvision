@@ -6,6 +6,20 @@ A missing detection cannot establish that equipment is absent. The project exclu
 
 Keep private media, datasets, model weights, credentials and experiment outputs outside source control.
 
+## Try the trained models
+
+[Download v1.0.0](https://github.com/KlebersonDuarte/safetyvision/releases/tag/v1.0.0) · [Setup and launch instructions](docs/release.md) · [Evaluation](docs/clothing-check.md)
+
+From the v1.0.0 checkout, run this command with Python 3.13 to install YOLO26s PPE, YOLO26n PPE and the YOLO26s ONNX export. No training or dataset download is required.
+
+```bash
+python -m scripts.install_models
+```
+
+The installer checks all three files against SHA-256 values pinned in the source. Follow the setup guide to install dependencies, build the dashboard and start the local server. Use the included synthetic scene for a first review.
+
+**For human review only.** The released small detector flagged 24 of 64 possible clothing absences in the reserved evaluation. Its 37.5% recall fell below the 70% target.
+
 ## Hardware and implementation
 
 The local dashboard can run on **CPU without a GPU**. In the [startup guide](docs/image-review.md), omit `--gpus all` for CPU execution. The same Linux image includes the CUDA libraries and still requires the verified local weights. The GPU check below is specific to NVIDIA CUDA.
@@ -16,7 +30,7 @@ TypeScript and React handle browser media, interaction and rendering. Python coo
 
 ## Internal evaluation
 
-The [reserved clothing check](docs/clothing-check.md) evaluated 64 additional CHVG images. The candidate flagged 24/64 provisional clothing absences. Human review remains necessary. Running inference requires the separately trained PPE weights. They are not included in a Git clone.
+The [reserved clothing check](docs/clothing-check.md) evaluated 64 additional CHVG images. The released small detector had two false alerts among 60 visibly equipped people and one unmatched alert. Precision among evaluable alerts was 24/26 (92.31%). The experimental alternative did not improve recall. Reference readings are provisional.
 
 The [selective torso review](docs/torso-crops.md) recovered three more visible garments with split detectors on CHVG. Requiring confirmation lost 21 of 48 correct provisional flags. The exploratory suggestion rule leaves alerts unchanged and needs separate validation.
 

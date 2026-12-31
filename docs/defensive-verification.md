@@ -72,3 +72,14 @@ foreach($mode in 'pytorch','onnx'){
 ```
 
 Inspect each row's `passed` flag and the per-source measurements. A successful process exit indicates report generation. It does not imply a passing performance result.
+
+## Release verification · 2026-12-30 to 2026-12-31
+
+The [v1.0.0 installer](release.md) checks exact lengths and pinned SHA-256 digests before publishing files locally. It refuses conflicting files and checks existing installations again. The runtime invalidates cached verification on file metadata changes. The installation directory and checkout must be trusted. A digest cannot protect against someone who controls both the source and the weights or races the loader.
+
+- The Python suite passed 400 tests, including eight installer and integrity checks. Ruff and pip check passed. Native Windows readiness reported CPU and CUDA for PyTorch.
+- The dashboard build and Chrome checks passed for images, video and simulated live sources. The browser suite uses intercepted responses. Its eight-second timeout proved unreliable on a busy host, so the test now allows up to 60 seconds per action. No assertions or application limits changed.
+- A clean offline installation and a repeat verification used the three release assets. In a network-isolated Linux container with the current source and read-only mounts, the CPU API processed the synthetic illustration with both PyTorch models and the small ONNX model. Each returned three people and one person to review. This checks integration on one fixture. It does not establish accuracy.
+- npm audit reported no known issues. A PyPI advisory lookup for the direct Python pins, ONNX and ONNX Runtime GPU reported [GHSA-rr9w-vmjp-9cg9](https://osv.dev/vulnerability/GHSA-rr9w-vmjp-9cg9) for Pillow 13.0.0. No fixed version was listed at review time. The application has no direct calls to the affected ImageMath evaluation functions. Recheck before further distribution, upgrade when a fix is available and rerun the decoder tests. This check does not cover every transitive dependency or system library.
+
+Keep the server local, use trusted media and apply the existing upload and concurrency limits. This was a focused defensive review. It does not certify security or workplace suitability.
