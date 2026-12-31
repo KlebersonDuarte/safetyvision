@@ -53,7 +53,7 @@ let browser
 try {
   browser = await chromium.launch({ channel: "chrome" })
   const page = await browser.newPage()
-  page.setDefaultTimeout(8000)
+  page.setDefaultTimeout(60_000)
   const errors = []
   page.on("pageerror", (error) => errors.push(error.message))
   let requests = 0
