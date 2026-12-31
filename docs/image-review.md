@@ -4,11 +4,13 @@ Use one trusted computer and one Uvicorn process. The dashboard, Swagger UI, fon
 
 ## Start from the repository root
 
-Use Node.js 24, Docker with Linux containers and the verified local artifacts from the [baseline](pilot.md) and [fine-tuning](fine-tuning.md) runs. GPU access is optional. See the [runtime measurements](runtime.md) for tested configurations. The contract in `safetyvision/inference.py` pins each relative path, SHA-256 digest and capability. A fresh clone has no weights. Independently trained models can differ even with the same settings. Review their provenance, class map and results before maintaining a new catalog entry. Never load untrusted checkpoints.
+Use Python 3.13, Node.js 24 and Docker with Linux containers. The [installer](release.md) retrieves the trained weights and optional baseline. GPU access is optional. See the [runtime measurements](runtime.md) for tested configurations. The catalog in `safetyvision/model_files.py` pins each relative path, SHA-256 digest and capability. A fresh clone has no weights. Independently trained models can differ even with the same settings. Review their provenance, class map and results before maintaining a new catalog entry. Never load untrusted checkpoints.
 
 Run these PowerShell commands. Remove unavailable model paths from the mount list if necessary. At least one verified model is required for inference. For CPU only, omit `--gpus all` and choose the CPU device.
 
 ```powershell
+py -3.13 -m scripts.install_models --baseline
+if ($LASTEXITCODE) { throw "Model installation failed" }
 npm.cmd --prefix web ci --ignore-scripts --no-audit --no-fund
 npm.cmd --prefix web run build
 docker build --target parity -t safetyvision:live .
